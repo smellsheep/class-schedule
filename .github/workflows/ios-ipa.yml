@@ -82,43 +82,38 @@ jobs:
           sed -i '' "s/PRODUCT_BUNDLE_IDENTIFIER = [^;]*;/PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID;/g" App.xcodeproj/project.pbxproj
           grep -c "PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID;" App.xcodeproj/project.pbxproj
 
-      - name: Archive (unsigned)
+      # 注意：本项目没有 .xcscheme 文件，而 xcodebuild 的 -archivePath / -derivedDataPath
+      # 都强制要求 -scheme。因此这里不用 archive，改用 -target + CONFIGURATION_BUILD_DIR
+      # 直接指定产物目录：既不需要 scheme，也不需要 derivedData，最稳。
+      - name: Build App (unsigned)
         run: |
+          set -e
           xcodebuild \
             -project ios/App/App.xcodeproj \
             -target App \
             -configuration Release \
             -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            archive \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/build" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            DEVELOPMENT_TEAM="" || echo "ARCHIVE_FAILED"
+            DEVELOPMENT_TEAM="" \
+            build
 
       - name: Package unsigned IPA
         run: |
           set -e
-          APP="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"
+          APP="$RUNNER_TEMP/build/App.app"
           if [ ! -d "$APP" ]; then
-            echo "archive 未产出 .app，回退到 build 目录查找"
-            xcodebuild \
-              -project ios/App/App.xcodeproj \
-              -target App \
-              -configuration Release \
-              -sdk iphoneos \
-              -derivedDataPath build \
-              build \
-              CODE_SIGNING_ALLOWED=NO \
-              CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGN_IDENTITY=""
-            APP=$(find build -maxdepth 4 -name "App.app" -type d | head -n 1)
+            echo "::error::未找到构建产物 $APP，下面是实际产物清单："
+            find "$RUNNER_TEMP/build" -maxdepth 3 -name "*.app" -type d || true
+            exit 1
           fi
           echo "使用: $APP"
           rm -rf Payload && mkdir -p Payload
           cp -R "$APP" Payload/
           zip -qry Timetable-unsigned.ipa Payload
+          ls -la Timetable-unsigned.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
