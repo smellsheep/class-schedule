@@ -1,0 +1,128 @@
+name: Build iOS IPA
+
+# 用途：在 macOS 构建机上产出「未签名 IPA」。
+# 未签名 IPA 可用 AltStore / SideStore / Sideloadly 用自己的 Apple ID 自签后装到 iPhone。
+# 触发方式：GitHub 仓库 → Actions → Build iOS IPA → Run workflow。
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_name:
+        description: 'App 显示名称'
+        required: false
+        default: '大魔王课程表'
+      bundle_id:
+        description: 'Bundle Identifier（自签建议改成自己的反向域名）'
+        required: false
+        default: 'cn.smellsheep.timetable'
+
+jobs:
+  build:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check and test
+        run: npm run typecheck && npm run test
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Sync Capacitor iOS
+        run: npx cap sync ios
+
+      # TtEdu 是教务导入的内置浏览器插件。它必须同时满足两个条件才会生效：
+      #   1) 出现在 capacitor.config.json 的 packageClassList 里（否则 bridge 不注册）
+      #   2) 出现在 App.xcodeproj 的 Sources 构建阶段里（否则根本不参与编译）
+      # 这两处任何一处缺失，表现都是「iOS 上打不开教务登录页」，所以在打包前显式校验。
+      - name: Verify TtEdu plugin registration
+        run: |
+          python3 - <<'PY'
+          import json, sys, pathlib
+
+          cfg = pathlib.Path('ios/App/App/capacitor.config.json')
+          data = json.loads(cfg.read_text(encoding='utf-8'))
+          lst = data.get('packageClassList', [])
+          if 'TtEdu' not in lst:
+              print('::warning::cap sync 未扫描到 TtEdu，手动补进 packageClassList')
+              lst.append('TtEdu')
+              data['packageClassList'] = lst
+              cfg.write_text(json.dumps(data, indent='\t', ensure_ascii=False), encoding='utf-8')
+          print('packageClassList =', data['packageClassList'])
+
+          pbx = pathlib.Path('ios/App/App.xcodeproj/project.pbxproj').read_text(encoding='utf-8')
+          if 'TtEdu.swift in Sources' not in pbx:
+              print('::error::TtEdu.swift 不在 Sources 构建阶段，插件不会被编译')
+              sys.exit(1)
+          print('TtEdu.swift 已在 Sources 构建阶段')
+          PY
+
+      - name: Apply app name and bundle id
+        run: |
+          set -e
+          # 输入值会拼进下面的 sed 表达式，先卡格式，避免非法字符把命令弄坏
+          BUNDLE_ID="${{ github.event.inputs.bundle_id }}"
+          if ! printf '%s' "$BUNDLE_ID" | grep -Eq '^[a-z0-9]+(\.[a-z0-9-]+){1,6}$'; then
+            echo "::error::bundle id 不合法：只接受小写字母、数字、连字符和点，例如 cn.smellsheep.timetable"
+            exit 1
+          fi
+          cd ios/App
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName ${{ github.event.inputs.app_name }}" App/Info.plist
+          # 用 [^;]* 而不是写死旧值，这样仓库里改成什么都能正确替换
+          sed -i '' "s/PRODUCT_BUNDLE_IDENTIFIER = [^;]*;/PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID;/g" App.xcodeproj/project.pbxproj
+          grep -c "PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID;" App.xcodeproj/project.pbxproj
+
+      - name: Archive (unsigned)
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -target App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" || echo "ARCHIVE_FAILED"
+
+      - name: Package unsigned IPA
+        run: |
+          set -e
+          APP="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"
+          if [ ! -d "$APP" ]; then
+            echo "archive 未产出 .app，回退到 build 目录查找"
+            xcodebuild \
+              -project ios/App/App.xcodeproj \
+              -target App \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath build \
+              build \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY=""
+            APP=$(find build -maxdepth 4 -name "App.app" -type d | head -n 1)
+          fi
+          echo "使用: $APP"
+          rm -rf Payload && mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry Timetable-unsigned.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Timetable-unsigned-ipa
+          path: Timetable-unsigned.ipa
+          retention-days: 30

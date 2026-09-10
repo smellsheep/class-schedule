@@ -1,0 +1,26 @@
+{
+  "name": "大魔王课程表",
+  "short_name": "大魔王课程表",
+  "description": "大学生课表：教务系统 / Excel / ICS / CSV / JSON 多源导入，冲突检测，桌面小组件",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F7F7F6",
+  "theme_color": "#F7F7F6",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
