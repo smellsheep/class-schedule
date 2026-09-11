@@ -506,6 +506,8 @@ public class TtEdu: CAPPlugin, CAPBridgedPlugin, WKNavigationDelegate, WKScriptM
             "progress": progress,
             "canGoBack": web?.canGoBack ?? false,
             "painted": painted,
+            // 诊断：真机上核对透明/层级是否按预期生效
+            "dbg": "ft=\(Int(frameTop)) fb=\(Int(frameBottom)) hid=\(container?.isHidden ?? true) int=\(interactive) op=\(hostWebView?.isOpaque ?? true) tp=\(transparent)",
         ]
     }
 

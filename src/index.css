@@ -275,9 +275,12 @@ html.tt-edu #root > div,
 html.tt-edu [data-shell] {
   background: transparent !important;
 }
+/* 隐藏除内置浏览器页（[data-edu-keep]）之外的所有页面/浮层。
+   注意：`#root > div` 在本项目里就是 [data-shell] 壳本身，所以第二条必须也排除
+   [data-edu-keep]，否则会把内置浏览器页自己也隐藏掉。 */
 html.tt-edu [data-shell] > *:not([data-edu-keep]),
-html.tt-edu #root > div > *:not([data-shell]) {
-  visibility: hidden;
+html.tt-edu #root > div > *:not([data-shell]):not([data-edu-keep]) {
+  visibility: hidden !important;
 }
 html.tt-edu [data-edu-keep=''] [data-veil-host] {
   background: transparent !important;
