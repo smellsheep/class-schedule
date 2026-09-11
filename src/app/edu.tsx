@@ -490,15 +490,6 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
           </button>
         </div>
 
-        {/* 诊断：真机上排查透明/隐藏层是否生效（仅原生） */}
-        {native && (
-          <div className="pointer-events-none absolute left-2 top-[max(58px,calc(env(safe-area-inset-top)+28px))] z-[9999] max-w-[92%] rounded-md bg-black/80 px-2 py-1 font-mono text-[10px] leading-[1.35] text-red-300">
-            <div>{`tt=${document.documentElement.classList.contains(HTML_CLASS) ? 1 : 0} o=${opened ? 1 : 0} ld=${nav.loading ? 1 : 0} pt=${nav.painted ? 1 : 0} e=${nav.error || '-'}`}</div>
-            <div>{`kids=${document.querySelectorAll('[data-shell] > *').length} keep=${document.querySelectorAll('[data-shell] > [data-edu-keep]').length} hid=${Array.from(document.querySelectorAll('[data-shell] > *')).filter((e) => getComputedStyle(e).visibility === 'hidden').length}`}</div>
-            <div>{String((nav as unknown as { dbg?: string }).dbg ?? '')}</div>
-          </div>
-        )}
-
         {/* 透明洞：原生 WebView 在下面显示学校页面；离场时换成它的定格图 */}
         <div ref={hole} className="relative flex flex-1 items-center justify-center">
           {!native && (
