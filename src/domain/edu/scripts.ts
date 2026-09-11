@@ -106,6 +106,44 @@ return (win.document.body && win.document.body.innerText) || '';
 `
 
 /**
+ * 强智（jsxsd）**经典课表页**：一次返回全学期课表，每个格子里都带周次
+ * （新版「个人中心」的课表控件是按周渲染的，只有当前一周）。
+ * 用页面自己的会话直接抓，不跳转、不改动用户当前所在页面。
+ * 拿不到（404 / 需要重新登录 / 不是课表）就返回空串，调用方退回解析当前页。
+ */
+export const CLASSIC_KB_JS = `
+var cands = [
+  '/jsxsd/xskb/xskb_list.do?Ves632DSdyV=NEW_XSD_PYGL',
+  '/jsxsd/xskb/xskb_list.do'
+];
+for (var i = 0; i < cands.length; i++) {
+  try {
+    var res = await fetch(cands[i], { credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    if (!res.ok) continue;
+    var t = await res.text();
+    // 登录页/错误页都没有「星期」表头；课表页一定同时有星期和周次
+    if (t.length > 800 && /星期/.test(t) && /周/.test(t)) return t.slice(0, 500000);
+  } catch (e) {}
+}
+return '';
+`
+
+/** 诊断：把当前页面记录到的 fetch/XHR 与经典课表页探测结果一并带回 */
+export const CLASSIC_PROBE_JS = `
+var out = '';
+try {
+  var res = await fetch('/jsxsd/xskb/xskb_list.do?Ves632DSdyV=NEW_XSD_PYGL', { credentials: 'include' });
+  var t = await res.text();
+  out = 'status=' + res.status + ' len=' + t.length
+    + ' 星期=' + /星期/.test(t) + ' 周=' + ((t.match(/周/g) || []).length)
+    + '\\n' + t.slice(0, 1200);
+} catch (e) {
+  out = 'ERR ' + String((e && e.message) || e);
+}
+return out;
+`
+
+/**
  * 把函数体包成一次性调用：结果经 TtBridge.post 回传 { id, ok, r | e }。
  * 同步异常和 Promise 拒绝都收进 e。
  */

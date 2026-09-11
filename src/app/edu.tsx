@@ -471,8 +471,22 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
   const importGeneric = async () => {
     setBusy(true)
     try {
-      const html = await edu.pageHtml()
-      await finish(parseHtml(html, { mode: 'grid' }))
+      let out: RuleOutput | null = null
+      /* 强智：优先抓经典课表页 —— 它一次给全学期、每格都带周次；
+         新版「个人中心」的课表控件是按周渲染的，只有当前一周，导入会「只有一周」。 */
+      if (sys === 'qiangzhi') {
+        try {
+          const classic = await edu.classicKb()
+          if (classic) {
+            const o = parseHtml(classic, { mode: 'grid' })
+            if (o.courses.length > 0) out = o
+          }
+        } catch {
+          /* 经典页不可用：退回解析当前页 */
+        }
+      }
+      if (!out) out = parseHtml(await edu.pageHtml(), { mode: 'grid' })
+      await finish(out)
     } catch {
       await fail()
     } finally {
@@ -498,14 +512,30 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
     else void importGeneric()
   }
 
-  /* 诊断用：把课表表格原文复制到剪贴板（解析不理想时发回来定位） */
+  /* 诊断用：把课表表格原文 / 正文 / 经典课表页探测结果复制到剪贴板（解析不理想时发回来定位） */
   const copyRaw = async () => {
     try {
-      const html = await edu.pageHtml()
+      const [html, text] = await Promise.all([edu.pageHtml(), edu.pageText()])
       const grid = timetableGrid(html)
-      const text = grid.map((row) => row.map((c) => c.replace(/\n/g, ' ⏎ ')).join(' | ')).join('\n')
-      await copyText(`${scrubUrl(nav.url)}\n${text}`)
-      nativeToast('已复制表格原文')
+      const body = grid.map((row) => row.map((c) => c.replace(/\n/g, ' ⏎ ')).join(' | ')).join('\n')
+      let classic = ''
+      try {
+        classic = await edu.classicProbe()
+      } catch {
+        classic = 'ERR'
+      }
+      const payload = [
+        `URL: ${scrubUrl(nav.url)}`,
+        `TITLE: ${nav.title}`,
+        '--- 表格 ---',
+        body,
+        '--- 正文 ---',
+        text.replace(/\s+/g, ' ').slice(0, 1200),
+        '--- 经典课表页 ---',
+        classic,
+      ].join('\n')
+      await copyText(payload)
+      nativeToast('已复制，发给我即可')
     } catch {
       nativeToast('复制失败')
     }
