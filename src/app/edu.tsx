@@ -3,7 +3,7 @@ import { animate, motion, useIsPresent, useMotionValue, useTransform } from 'mot
 import { App as CapApp } from '@capacitor/app'
 import type { NormalizedCourse, RuleOutput } from '../domain/importer'
 import type { RuleManifest } from '../domain/rules'
-import { parseHtml } from '../domain/importers/html'
+import { parseHtml, timetableGrid } from '../domain/importers/html'
 import { SYSTEM_LABEL, detectSystem, hostOf, isTimetablePage, scrubUrl, type EduSystemId } from '../domain/edu/systems'
 import { schoolByUrl, searchSchools, urlFromQuery, type School } from '../domain/edu/schools'
 import { zfTermOptions, type ProbeResult } from '../domain/edu/scripts'
@@ -11,7 +11,7 @@ import { parseZfKbList, termLabel, type ZfTerm } from '../domain/edu/zhengfang'
 import { LATEST_RELEASE_API, RELEASES_URL, isNewer, issueUrl } from '../domain/edu/release'
 import { edu, nativeEdu, type EduNav } from './edu-browser'
 import { EDU_RULE, keepEduSession, setEduBrowserOpen, type EduSyncSource } from './edu-sync'
-import { haptic, nativeToast } from './widgets'
+import { copyText, haptic, nativeToast } from './widgets'
 import { BackButton, FADE, Loader, Page, PrimaryButton, Row, SLIDE, Sheet, SheetClose, SheetHead, TopBar, dockStyle, tint } from './ui'
 
 /* 教务导入：选学校 → 内置浏览器里自己登录、打开课表页 → 读当前页 → 预览（复用 ImportRunPage）。
@@ -253,10 +253,6 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
   const [sheet, setSheet] = useState(false)
   /** 离场时学校页面的定格图；'' 表示已离场但没拿到图 */
   const [shot, setShot] = useState<string | null>(null)
-  /* 临时诊断（排查「胶囊点不到」用，确认后删） */
-  const [geom, setGeom] = useState('')
-  const [ndbg, setNdbg] = useState('')
-  const [taps, setTaps] = useState(0)
   const hole = useRef<HTMLDivElement>(null)
   const pill = useRef<HTMLButtonElement>(null)
   const left = useRef(false)
@@ -318,7 +314,6 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
       keep: b ? [{ x: b.left, y: b.top, w: b.width, h: b.height }] : [],
       interactive: opened && !sheet && active && !departed,
     })
-    setGeom(b ? `${Math.round(b.left)},${Math.round(b.top)},${Math.round(b.width)}x${Math.round(b.height)}` : 'none')
   }, [opened, sheet, active, departed])
 
   useEffect(() => {
@@ -339,21 +334,6 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
     const ts = [80, 240, 700, 1600].map((d) => window.setTimeout(() => sendFrame(), d))
     return () => ts.forEach((t) => window.clearTimeout(t))
   }, [showPill, sendFrame])
-
-  /* 临时诊断：核对原生是否收到 keep 矩形、点击有没有落到胶囊上 */
-  useEffect(() => {
-    if (!native || !opened) return
-    let alive = true
-    const t = window.setInterval(() => {
-      void edu.state().then((s) => {
-        if (alive && s?.dbg) setNdbg(s.dbg)
-      })
-    }, 1200)
-    return () => {
-      alive = false
-      window.clearInterval(t)
-    }
-  }, [native, opened])
 
   /* 兜底：只要浏览器页在前台，就确保 <html> 带 tt-edu（应用透明 + 隐藏旧页面）。
      原来的 setTimeout 逻辑一旦被 left.current 提前拦截，类就不会加上，旧页面就会透出来。 */
@@ -513,10 +493,22 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
   }
 
   const onImportTap = () => {
-    setTaps((n) => n + 1)
     if (busy) return
     if (ready.kind === 'zf') setSheet(true)
     else void importGeneric()
+  }
+
+  /* 诊断用：把课表表格原文复制到剪贴板（解析不理想时发回来定位） */
+  const copyRaw = async () => {
+    try {
+      const html = await edu.pageHtml()
+      const grid = timetableGrid(html)
+      const text = grid.map((row) => row.map((c) => c.replace(/\n/g, ' ⏎ ')).join(' | ')).join('\n')
+      await copyText(`${scrubUrl(nav.url)}\n${text}`)
+      nativeToast('已复制表格原文')
+    } catch {
+      nativeToast('复制失败')
+    }
   }
 
   const label = nav.error === 'ssl'
@@ -547,6 +539,13 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
           </div>
           {/* 加载中是“停止”，加载完是“刷新” */}
           <button
+            onClick={() => void copyRaw()}
+            aria-label="复制表格原文"
+            className="flex h-9 flex-none items-center justify-center rounded-full bg-(--c-surface) px-2.5 text-[12px] font-bold text-(--c-ink3) transition-transform duration-150 active:scale-[.92]"
+          >
+            复制
+          </button>
+          <button
             onClick={() => void (nav.loading ? edu.stop() : edu.reload())}
             aria-label={nav.loading ? '停止' : '刷新'}
             className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-(--c-surface) transition-transform duration-150 active:scale-[.92]"
@@ -566,14 +565,6 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
           )}
           <motion.div aria-hidden initial={false} animate={{ opacity: veil ? 1 : 0 }} transition={FADE} className="pointer-events-none absolute inset-0 bg-(--c-bg)" />
           {shot && <img src={shot} alt="" className="pointer-events-none absolute inset-0 h-full w-full" />}
-          {/* 临时诊断浮层：排查「胶囊点不到」。确认后删除 */}
-          {native && opened && (
-            <div className="pointer-events-none absolute top-1 left-1 max-w-[92%] rounded bg-black/55 px-1.5 py-1 font-mono text-[9px] leading-[1.35] text-white">
-              <div>tap={taps} busy={busy ? 1 : 0} rdy={ready.kind} can={can ? 1 : 0} scr={sheet ? 1 : 0}</div>
-              <div>pill={geom || '-'}</div>
-              <div className="truncate">{ndbg || '-'}</div>
-            </div>
-          )}
         </div>
 
         {showPill && (

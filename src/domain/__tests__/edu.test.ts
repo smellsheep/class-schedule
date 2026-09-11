@@ -176,6 +176,19 @@ describe('非正方系统兜底：页面表格通用解析', () => {
     const out = parseHtml(html, { mode: 'grid' })
     expect(out.courses.map((c) => [c.name, c.weekday, c.startPeriod, c.endPeriod])).toEqual([['高等数学', 1, 1, 2]])
   })
+
+  it('强智格：不能把节次「01-02小节」当成周次，且剥掉「教师：」前缀', () => {
+    const html = `<html><body><table>
+      <tr><th>节次</th><th>星期一</th><th>星期二</th></tr>
+      <tr><td>01-02小节</td><td>专业教育<br>教师：李玲<br>01-02小节 第2-16周<br>B102</td><td></td></tr>
+      <tr><td>03-04小节</td><td></td><td>操作系统<br>教师：韩辉 03-04小节 第1-8周(单)<br>B311</td></tr>
+    </table></body></html>`
+    const out = parseHtml(html, { mode: 'grid' })
+    expect(out.courses.map((c) => [c.name, c.teacher, c.weeks, c.weekday, c.startPeriod, c.location])).toEqual([
+      ['专业教育', '李玲', '2-16', 1, 1, 'B102'],
+      ['操作系统', '韩辉', '1-8单', 2, 3, 'B311'],
+    ])
+  })
 })
 
 describe('探测脚本穿过同源 iframe（强智 frameset）', () => {

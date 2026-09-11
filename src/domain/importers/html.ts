@@ -57,6 +57,11 @@ function autoTableIndex(html: string): number {
   return fallback >= 0 ? fallback : 0
 }
 
+/** 诊断用：自动挑出课表表格并返回单元格矩阵 */
+export function timetableGrid(html: string): string[][] {
+  return extractTable(html, autoTableIndex(html))
+}
+
 /** 提取 HTML 里第 tableIndex 个 <table> 的单元格矩阵（已展开 rowspan/colspan） */
 export function extractTable(html: string, tableIndex = 0): string[][] {
   const tableSpan = tableSpans(html)[tableIndex]
@@ -184,8 +189,31 @@ function parseTableMode(grid: string[][], opts: HtmlTableOptions): RuleOutput {
 /** 像教室的行：带楼/馆/室等字，或「教一 201」「理教302」「A-301」这种短前缀 + 房号 */
 const LOCATION_RE = /楼|馆|室|区|号|[A-Z]\d{2,}|^[\u4e00-\u9fa5]{1,4}\s*[A-Z]?-?\d{2,4}$/
 
-const DEFAULT_WEEKS_RE = /((?:\d+(?:-\d+)?(?:[,，]\d+(?:-\d+)?)*)\s*周?\s*[（(]?(单|双)?[)）]?周?)/
- 
+/**
+ * 周次串。**必须带「周」字**，这是关键：
+ * 强智等系统格子里写「01-02小节 第2-16周」，周字若可选，就会把节次「01-02」
+ * 当成周次，整门课只落到第 1-2 周 —— 表现就是「只导入了一周」。
+ * 允许前置「第」但不捕获；允许「1-8周(单)」「1-8,10-16周」「2-8周(双),9-12周」。
+ */
+const WEEKS_NUMS = String.raw`\d{1,2}(?:\s*[-~–—]\s*\d{1,2})?(?:\s*[,，]\s*\d{1,2}(?:\s*[-~–—]\s*\d{1,2})?)*`
+const WEEKS_SEG = `${WEEKS_NUMS}\\s*周\\s*(?:[（(]\\s*[单双]\\s*[)）]|[单双])?`
+const DEFAULT_WEEKS_RE = new RegExp(`(?:第)?(${WEEKS_SEG}(?:\\s*[,，]\\s*${WEEKS_SEG})*)`)
+
+/** 行内标签前缀：「教师：」「上课周次:」等，剥掉才拿去当教师/教室 */
+const LABEL_RE = /^\s*(?:授课教师|上课教师|教师|老师|上课周次|周次|上课地点|地点|教室|校区|课程名称|课程)\s*[:：]\s*/
+
+/** 行内的节次片段：「01-02小节」「第1-2节」等，既不是教师也不是教室 */
+const PERIOD_INLINE_RE = /第?\s*\d{1,2}\s*[-~–—]\s*\d{1,2}\s*小节|第?\s*\d{1,2}\s*[-~–—]\s*\d{1,2}\s*节|小节|节次/g
+
+/** 剥掉行内的节次与周次片段，剩下的才是教师/教室（强智常把课程、教师、节次、周次写在同一行） */
+function residualOf(line: string, weeksRe: RegExp): string {
+  return line
+    .replace(PERIOD_INLINE_RE, ' ')
+    .replace(new RegExp(weeksRe.source, 'g'), ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 function parseGridMode(grid: string[][], opts: HtmlGridOptions): RuleOutput {
   const diags: Diagnostic[] = []
   const courses: RuleCourse[] = []
@@ -202,7 +230,7 @@ function parseGridMode(grid: string[][], opts: HtmlGridOptions): RuleOutput {
       if (!raw?.trim()) continue
       // 同一格可能有多门课（空行分隔）
       for (const block of raw.split(/\n{2,}/)) {
-        const lines = block.split('\n').map((l) => l.trim()).filter(Boolean)
+        const lines = block.split('\n').map((l) => l.trim().replace(LABEL_RE, '').trim()).filter(Boolean)
         if (lines.length === 0) continue
         const name = lines[0]
         const rest = lines.slice(1).join(' ')
@@ -210,11 +238,14 @@ function parseGridMode(grid: string[][], opts: HtmlGridOptions): RuleOutput {
         if (!wm) {
           diags.push({ level: 'warn', code: 'NO_WEEKS', message: `「${name}」没有识别出周次，按整学期处理`, at: { snippet: block } })
         }
-        const weeks = wm ? wm[1].replace(/周/g, '').replace(/[（(]/, '').replace(/[)）]/, '').trim() : '1-52'
-        const location = lines.slice(1).find((l) => LOCATION_RE.test(l))
+        const weeks = wm ? wm[1].replace(/周/g, '').replace(/[（(]/g, '').replace(/[)）]/g, '').replace(/\s+/g, '').trim() : '1-52'
+        // 教师 / 教室从「残行」里挑：先把节次、周次、标签前缀都剥掉
+        const residual = lines.map((l) => residualOf(l, weeksRe))
+        const tail = residual.slice(1)
+        const location = tail.find((l) => l && LOCATION_RE.test(l))
         const cleanPhone = extractPhone(block)
-        const phoneLine = cleanPhone ? lines.find((l) => l.replace(/[\s\-]/g, '').includes(cleanPhone)) : undefined
-        const teacher = lines.slice(1).find((l) => l !== location && l !== phoneLine && !weeksRe.test(l) && !LOCATION_RE.test(l) && !(cleanPhone && l.replace(/[\s\-]/g, '').includes(cleanPhone)))
+        const phoneLine = cleanPhone ? tail.find((l) => l.replace(/[\s\-]/g, '').includes(cleanPhone)) : undefined
+        const teacher = tail.find((l) => l && l !== location && l !== phoneLine && !LOCATION_RE.test(l) && !/^\d+$/.test(l))
         // rowspan 展开后同一门课出现在连续多行：合并为一个节次区间
         const key = `${name}|${wd}|${weeks}`
         const prev = seen.get(key)
