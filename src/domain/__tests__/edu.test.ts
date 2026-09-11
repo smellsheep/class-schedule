@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { guessTerm, parseJcs, parseZfKbList, termLabel, zcdToWeeks } from '../edu/zhengfang'
 import { detectSystem, hostOf, isTimetablePage, scrubUrl } from '../edu/systems'
 import { schoolByUrl, schoolCount, searchSchools, urlFromQuery } from '../edu/schools'
-import { wrapRun, zfTermOptions } from '../edu/scripts'
+import { wrapRun, zfTermOptions, PROBE_JS } from '../edu/scripts'
 import { isNewer, issueUrl } from '../edu/release'
 import { parseHtml } from '../importers/html'
 
@@ -164,5 +164,57 @@ describe('非正方系统兜底：页面表格通用解析', () => {
     const out = parseHtml('<html><body><form><input name="u"><input name="p"></form></body></html>', { mode: 'grid' })
     expect(out.courses).toHaveLength(0)
     expect(out.diagnostics[0].code).toBe('NO_TABLE')
+  })
+
+  it('课表套在外层布局表里：自动挑内层课表，不被外层带偏', () => {
+    const html = `<html><body><table width="100%"><tr><td>
+      <table>
+        <tr><th>节次</th><th>星期一</th><th>星期二</th></tr>
+        <tr><td>1-2</td><td>高等数学<br>1-16周<br>教一 201</td><td></td></tr>
+      </table>
+    </td></tr></table></body></html>`
+    const out = parseHtml(html, { mode: 'grid' })
+    expect(out.courses.map((c) => [c.name, c.weekday, c.startPeriod, c.endPeriod])).toEqual([['高等数学', 1, 1, 2]])
+  })
+})
+
+describe('探测脚本穿过同源 iframe（强智 frameset）', () => {
+  interface FakeWin {
+    document: { title: string; getElementsByTagName: () => { innerText: string }[]; getElementById: () => null }
+    frames?: FakeWin[]
+    location?: { href: string }
+  }
+  const doc = (kb: boolean) => ({
+    title: 'x',
+    getElementsByTagName: () => (kb ? [{ innerText: '节次 星期一 星期二' }] : []),
+    getElementById: () => null,
+  })
+
+  const runProbe = (top: FakeWin, href: string) => {
+    const g = globalThis as unknown as { window?: unknown; document?: unknown; location?: unknown }
+    g.window = top
+    g.document = top.document
+    g.location = { href }
+    try {
+      return new Function(PROBE_JS)() as { table: boolean; kbUrl: string }
+    } finally {
+      delete g.window
+      delete g.document
+      delete g.location
+    }
+  }
+
+  it('顶层无表、课表在子帧里 → 也算找到，并回传子帧地址', () => {
+    const leaf: FakeWin = { document: doc(true), location: { href: 'https://x/jsxsd/xskb/xskb_list.do' } }
+    const top: FakeWin = { document: doc(false), frames: [leaf], location: { href: 'https://x/jsxsd/framework/xsMain.jsp' } }
+    const r = runProbe(top, 'https://x/jsxsd/framework/xsMain.jsp')
+    expect(r.table).toBe(true)
+    expect(r.kbUrl).toBe('https://x/jsxsd/xskb/xskb_list.do')
+  })
+
+  it('顶层与子帧都没有课表 → 不误报', () => {
+    const top: FakeWin = { document: doc(false), frames: [{ document: doc(false) }] }
+    const r = runProbe(top, 'https://x/login')
+    expect(r.table).toBe(false)
   })
 })

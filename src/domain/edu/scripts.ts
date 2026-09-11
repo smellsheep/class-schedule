@@ -6,26 +6,70 @@
 export interface ProbeResult {
   url: string
   title: string
-  /** 页面上有像课表的表格（表头带星期） */
+  /** 页面上有像课表的表格（表头带星期）；顶层或同源 iframe 里找到的都算 */
   table: boolean
+  /** 找到课表表格的那个文档的地址（用于反馈/诊断） */
+  kbUrl?: string
   /** 正方新版课表页的学年/学期下拉 */
   zf: { xnm: string[]; xqm: string[]; sel: { xnm: string; xqm: string } } | null
 }
 
+/**
+ * 同源 iframe 递归查找（注入脚本用，必须自包含）。
+ * 强智等系统的主页面是 frameset：左侧菜单一帧、右侧内容一帧，课表在内容帧里，
+ * 而且点菜单时**顶层地址不变**（不触发导航事件）。所以探测/读取都不能只看顶层文档。
+ * 跨域帧访问会抛异常，一律 try/catch 跳过；深度上限 3 层。
+ */
+const FRAME_FIND = `
+function __kbDoc(doc) {
+  try {
+    var ts = doc.getElementsByTagName('table');
+    for (var i = 0; i < ts.length; i++) {
+      if (/星期|周一|Monday|Mon\\b/i.test(ts[i].innerText || ts[i].textContent || '')) return true;
+    }
+  } catch (e) {}
+  return false;
+}
+function __findWin(win, depth) {
+  if (depth > 3) return null;
+  var d = null;
+  try { d = win.document; } catch (e) { return null; }
+  if (__kbDoc(d)) return win;
+  var fs = null;
+  try { fs = win.frames; } catch (e) { return null; }
+  if (!fs) return null;
+  for (var i = 0; i < fs.length; i++) {
+    var r = null;
+    try { r = __findWin(fs[i], depth + 1); } catch (e) {}
+    if (r) return r;
+  }
+  return null;
+}
+`
+
 export const PROBE_JS = `
-var r = { url: location.href, title: document.title, table: false, zf: null };
-var ts = document.getElementsByTagName('table');
-for (var i = 0; i < ts.length; i++) {
-  if (/星期|周一|Monday|Mon\\b/i.test(ts[i].innerText || '')) { r.table = true; break; }
+var r = { url: location.href, title: document.title, table: false, kbUrl: '', zf: null };
+${FRAME_FIND}
+var win = __findWin(window, 0);
+if (win) {
+  r.table = true;
+  try { r.kbUrl = win.location.href; } catch (e) {}
 }
-var xn = document.getElementById('xnm'), xq = document.getElementById('xqm');
-if (xn && xq && xn.tagName === 'SELECT' && xq.tagName === 'SELECT') {
-  var opt = function (sel) {
-    return Array.prototype.map.call(sel.options, function (o) { return String(o.value || '').trim(); })
-      .filter(function (v) { return v !== ''; });
-  };
-  r.zf = { xnm: opt(xn), xqm: opt(xq), sel: { xnm: String(xn.value || ''), xqm: String(xq.value || '') } };
+function __zfOf(doc) {
+  try {
+    var xn = doc.getElementById('xnm'), xq = doc.getElementById('xqm');
+    if (xn && xq && xn.tagName === 'SELECT' && xq.tagName === 'SELECT') {
+      var opt = function (sel) {
+        return Array.prototype.map.call(sel.options, function (o) { return String(o.value || '').trim(); })
+          .filter(function (v) { return v !== ''; });
+      };
+      return { xnm: opt(xn), xqm: opt(xq), sel: { xnm: String(xn.value || ''), xqm: String(xq.value || '') } };
+    }
+  } catch (e) {}
+  return null;
 }
+r.zf = __zfOf(document);
+if (!r.zf && win) { try { r.zf = __zfOf(win.document); } catch (e) {} }
 return r;
 `
 
@@ -47,11 +91,19 @@ return list.map(function (c) { return { kcmc: c.kcmc, xm: c.xm, cdmc: c.cdmc, xq
 `
 }
 
-/** 当前页面 HTML，给通用表格解析 */
-export const PAGE_HTML_JS = `return document.documentElement.outerHTML;`
+/** 课表所在文档的 HTML，给通用表格解析（顶层没课表时自动落到同源 iframe 里那份） */
+export const PAGE_HTML_JS = `
+${FRAME_FIND}
+var win = __findWin(window, 0) || window;
+return win.document.documentElement.outerHTML;
+`
 
-/** 当前页面可见文字，给「让 AI 转换」 */
-export const PAGE_TEXT_JS = `return (document.body && document.body.innerText) || '';`
+/** 课表所在文档的可见文字，给「让 AI 转换」 */
+export const PAGE_TEXT_JS = `
+${FRAME_FIND}
+var win = __findWin(window, 0) || window;
+return (win.document.body && win.document.body.innerText) || '';
+`
 
 /**
  * 把函数体包成一次性调用：结果经 TtBridge.post 回传 { id, ok, r | e }。

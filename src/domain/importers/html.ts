@@ -15,11 +15,53 @@ interface Cell {
   colspan: number
 }
  
+/**
+ * 按嵌套深度切出每个 <table> 的完整区间（含内层）。
+ * 不能用 /<table[\s\S]*?<\/table>/ 这种非贪婪匹配：页面里常有「外层布局表套内层课表」，
+ * 非贪婪会在内层的第一个 </table> 就截断，把外层表切坏。
+ * 返回按起始位置升序排列，索引 0 是最外层的第一个表。
+ */
+function tableSpans(html: string): { start: number; end: number }[] {
+  const re = /<table\b[^>]*>|<\/table\s*>/gi
+  const stack: number[] = []
+  const out: { start: number; end: number }[] = []
+  let m: RegExpExecArray | null
+  while ((m = re.exec(html))) {
+    if (m[0][1] === '/') {
+      const s = stack.pop()
+      if (s !== undefined) out.push({ start: s, end: re.lastIndex })
+    } else {
+      stack.push(m.index)
+    }
+  }
+  return out.sort((a, b) => a.start - b.start)
+}
+
+/** 表头带「星期」的表格才像课表 */
+const KB_TABLE_RE = /星期|周一|Monday|Mon\b/i
+
+/**
+ * 自动挑课表表格：优先「含星期表头、且自身不再嵌套表格」的最内层表格；
+ * 退而求其次取第一个含星期的；都没有则回到 0（交给调用方报 NO_TABLE）。
+ */
+function autoTableIndex(html: string): number {
+  const spans = tableSpans(html)
+  if (spans.length === 0) return 0
+  let fallback = -1
+  for (let i = 0; i < spans.length; i++) {
+    const inner = html.slice(spans[i].start, spans[i].end)
+    if (!KB_TABLE_RE.test(inner)) continue
+    if (fallback < 0) fallback = i
+    if (tableSpans(inner).length <= 1) return i
+  }
+  return fallback >= 0 ? fallback : 0
+}
+
 /** 提取 HTML 里第 tableIndex 个 <table> 的单元格矩阵（已展开 rowspan/colspan） */
 export function extractTable(html: string, tableIndex = 0): string[][] {
-  const tables = [...html.matchAll(/<table[\s\S]*?<\/table>/gi)].map((m) => m[0])
-  const t = tables[tableIndex]
-  if (!t) return []
+  const tableSpan = tableSpans(html)[tableIndex]
+  if (!tableSpan) return []
+  const t = html.slice(tableSpan.start, tableSpan.end)
   const rows: Cell[][] = []
   for (const rm of t.matchAll(/<tr[\s\S]*?<\/tr>/gi)) {
     const cells: Cell[] = []
@@ -97,7 +139,7 @@ export interface HtmlGridOptions {
 export type HtmlOptions = HtmlTableOptions | HtmlGridOptions
  
 export function parseHtml(html: string, opts: HtmlOptions): RuleOutput {
-  const grid = extractTable(html, opts.tableIndex ?? 0)
+  const grid = extractTable(html, opts.tableIndex ?? autoTableIndex(html))
   if (grid.length === 0) {
     return { courses: [], diagnostics: [{ level: 'error', code: 'NO_TABLE', message: '页面中没有找到课表表格' }] }
   }

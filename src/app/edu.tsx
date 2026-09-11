@@ -260,8 +260,10 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
 
   const sys = detectSystem(nav.url, school.system)
   const onPage = !nav.loading && !nav.error && isTimetablePage(sys, nav.url, nav.title)
-  const can = !nav.error && ready.kind !== 'none'
-  const showPill = can || !!nav.error
+  /* 页面加载完成后胶囊常驻。识别不出课表页时也要能点：点了会进「没有识别到课表」页，
+     那里有「让 AI 转换」兜底，不会像以前那样卡死（强智 frameset 就是识别不出的情况）。 */
+  const can = !nav.error && !nav.loading
+  const showPill = !nav.loading
 
   /*
    * 原生页面在推入动画期间就开始加载（此时应用仍不透明，看不到它）；
@@ -333,44 +335,77 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
     return () => { el.classList.remove(HTML_CLASS) }
   }, [native, opened, departed])
 
-  /* 还没到课表页时不摆胶囊，首次加载完成后用一条 toast 提示去向 */
+  /* 首次加载完成后用一条 toast 提示去向；已经探到课表表格就不再提示（否则会误导） */
   const hinted = useRef(false)
   useEffect(() => {
-    if (hinted.current || !opened || nav.loading || nav.error || onPage) return
-    hinted.current = true
-    nativeToast('登录后打开课表页')
-  }, [opened, nav.loading, nav.error, onPage])
-
-  /* 到了课表页：探测页面结构；正方再按当前学期取一次课程数给胶囊 */
-  const probed = useRef('')
-  useEffect(() => {
-    if (!onPage) {
-      probed.current = ''
-      setReady({ kind: 'none' })
+    if (hinted.current || !opened || nav.loading || nav.error) return
+    if (onPage || ready.kind !== 'none') {
+      hinted.current = true
       return
     }
-    if (probed.current === nav.url) return
-    probed.current = nav.url
+    const t = window.setTimeout(() => {
+      if (hinted.current) return
+      hinted.current = true
+      nativeToast('登录后打开课表页')
+    }, 1200)
+    return () => window.clearTimeout(t)
+  }, [opened, nav.loading, nav.error, onPage, ready])
+
+  /*
+   * 探测页面结构：顶层或同源 iframe 里找到课表表格，胶囊才显示「导入课表」。
+   * 强智等系统的主页面是 frameset（左侧菜单一帧、右侧内容一帧），课表在内容帧里，
+   * 点左侧菜单时**顶层地址不变**、不触发导航事件，所以不能只在导航时探一次；
+   * 浏览器页在前台时每 1.5s 重探，保证「课表出现 → 胶囊可用」不会漏。
+   * 结果不变时返回原对象，避免无谓的重渲染。
+   */
+  useEffect(() => {
+    if (!native || !opened || departed || !active) return
     let alive = true
-    void (async () => {
+    const tick = async () => {
       try {
         const p = await edu.probe()
         if (!alive) return
         if (p.zf && sys === 'zhengfang_new') {
-          setReady({ kind: 'zf', zf: p.zf, count: null })
-          const list = await edu.zfFetch(p.zf.sel.xnm, p.zf.sel.xqm)
-          if (alive) setReady({ kind: 'zf', zf: p.zf, count: parseZfKbList(list).courses.length })
+          const zf = p.zf
+          setReady((prev) =>
+            prev.kind === 'zf' && prev.zf.sel.xnm === zf.sel.xnm && prev.zf.sel.xqm === zf.sel.xqm
+              ? prev
+              : { kind: 'zf', zf, count: null },
+          )
         } else {
-          setReady(p.table ? { kind: 'table' } : { kind: 'none' })
+          const kind = p.table ? 'table' : 'none'
+          setReady((prev) => (prev.kind === kind ? prev : { kind }))
         }
       } catch {
-        if (alive) setReady({ kind: 'none' })
+        /* 页面还没准备好或读不到：下一轮再试 */
+      }
+    }
+    void tick()
+    const timer = window.setInterval(() => void tick(), 1500)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+    }
+  }, [native, opened, departed, active, sys])
+
+  /* 正方：探到学期下拉后取一次当前学期的课程数，显示在胶囊上 */
+  useEffect(() => {
+    if (ready.kind !== 'zf' || ready.count !== null) return
+    let alive = true
+    void (async () => {
+      try {
+        const list = await edu.zfFetch(ready.zf.sel.xnm, ready.zf.sel.xqm)
+        if (!alive) return
+        const n = parseZfKbList(list).courses.length
+        setReady((prev) => (prev.kind === 'zf' && prev.count === null ? { ...prev, count: n } : prev))
+      } catch {
+        /* 取不到课程数就不显示数字 */
       }
     })()
     return () => {
       alive = false
     }
-  }, [onPage, nav.url, sys])
+  }, [ready])
 
   /* 离场：先把学校页面定格贴进洞里，再交给调用方出栈；图解码好了才上屏，避免露一帧底色 */
   const leave = useCallback(async () => {
@@ -447,7 +482,7 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
   }
 
   const onImportTap = () => {
-    if (busy || ready.kind === 'none') return
+    if (busy) return
     if (ready.kind === 'zf') setSheet(true)
     else void importGeneric()
   }
@@ -458,7 +493,9 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
       ? '页面打不开'
       : ready.kind === 'zf' && ready.count !== null
         ? `导入 ${ready.count} 门课`
-        : '导入课表'
+        : ready.kind === 'none'
+          ? '读取本页课程'
+          : '导入课表'
   const secure = /^https:/i.test(nav.url)
   /* 洞上的幕布：应用底色，等学校页面画出首帧才淡去，不露白块 */
   const veil = native && !(opened && (nav.painted || !!nav.error))
