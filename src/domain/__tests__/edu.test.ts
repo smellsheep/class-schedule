@@ -4,6 +4,7 @@ import { detectSystem, hostOf, isTimetablePage, scrubUrl } from '../edu/systems'
 import { schoolByUrl, schoolCount, searchSchools, urlFromQuery } from '../edu/schools'
 import { wrapRun, zfTermOptions, PROBE_JS } from '../edu/scripts'
 import { isNewer, issueUrl } from '../edu/release'
+import { betterQz, mergeQzWeeks, parseQzPage, weekCoverage, weeksVary } from '../edu/qiangzhi'
 import { parseHtml } from '../importers/html'
 
 describe('正方新版课表解析', () => {
@@ -188,6 +189,48 @@ describe('非正方系统兜底：页面表格通用解析', () => {
       ['专业教育', '李玲', '2-16', 1, 1, 'B102'],
       ['操作系统', '韩辉', '1-8单', 2, 3, 'B311'],
     ])
+  })
+})
+
+describe('强智适配：逐周抓取后合并周次', () => {
+  const kb = (rows: string) =>
+    parseHtml(`<table><tr><th>节次</th><th>星期一</th><th>星期二</th></tr>${rows}</table>`, { mode: 'grid' })
+
+  it('按「哪几周出现过」反推周次', () => {
+    const w1 = kb('<tr><td>01-02小节</td><td>高等数学<br>1-16周<br>张三<br>B102</td><td></td></tr>')
+    const w2 = kb('<tr><td>01-02小节</td><td>高等数学<br>1-16周<br>张三<br>B102</td><td>大学英语<br>1-16周<br>李四<br>B201</td></tr>')
+    const merged = mergeQzWeeks([{ value: '1', out: w1 }, { value: '2', out: w2 }])
+    const byName = Object.fromEntries(merged.courses.map((x) => [x.name, x.weeks]))
+    expect(byName['高等数学']).toBe('1,2')
+    expect(byName['大学英语']).toBe('2')
+  })
+
+  it('每周课程完全一致 → 判定周次参数没生效，不采用合并结果', () => {
+    const a = kb('<tr><td>01-02小节</td><td>高等数学<br>1-16周<br>张三<br>B102</td><td></td></tr>')
+    expect(weeksVary([{ value: '1', out: a }, { value: '2', out: a }])).toBe(false)
+    expect(weeksVary([{ value: '1', out: a }])).toBe(false)
+  })
+
+  it('节次「01-02小节」能解析出 1-2 节', () => {
+    const out = kb('<tr><td>01-02小节</td><td>高等数学<br>1-16周</td><td></td></tr>')
+    expect(out.courses[0]).toMatchObject({ startPeriod: 1, endPeriod: 2 })
+    expect(weekCoverage(out)).toBe(16)
+  })
+
+  it('parseQzPage 容错', () => {
+    expect(parseQzPage('')).toBeNull()
+    expect(parseQzPage('not json')).toBeNull()
+    expect(parseQzPage('{"url":"/a","html":""}')).toBeNull()
+    expect(parseQzPage('{"url":"/a","html":"<table></table>","param":"zc","values":["1","2"]}')).toMatchObject({
+      url: '/a', param: 'zc', values: ['1', '2'],
+    })
+  })
+
+  it('betterQz 取课程更多的那组', () => {
+    const few = kb('<tr><td>01-02小节</td><td>高等数学<br>1-16周</td><td></td></tr>')
+    const many = kb('<tr><td>01-02小节</td><td>高等数学<br>1-16周</td><td>大学英语<br>1-16周</td></tr>')
+    expect(betterQz(few, many).courses).toHaveLength(2)
+    expect(betterQz(many, few).courses).toHaveLength(2)
   })
 })
 

@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
-import { CLASSIC_KB_JS, CLASSIC_PROBE_JS, PAGE_HTML_JS, PAGE_TEXT_JS, PROBE_JS, wrapRun, zfFetchJs, type ProbeResult } from '../domain/edu/scripts'
+import { CLASSIC_KB_JS, CLASSIC_PROBE_JS, PAGE_HTML_JS, PAGE_TEXT_JS, PROBE_JS, qzWeekJs, wrapRun, zfFetchJs, type ProbeResult } from '../domain/edu/scripts'
 import type { ZfKb } from '../domain/edu/zhengfang'
 import { uid } from '../domain/store'
 
@@ -186,8 +186,10 @@ export const edu = {
     return () => void h.then((x) => x.remove())
   },
   probe: () => run<ProbeResult>(PROBE_JS),
-  /** 强智经典课表页（全学期）；拿不到返回空串 */
+  /** 强智经典课表页（全学期）；返回 {url,html,param,values} 的 JSON 串，拿不到返回空串 */
   classicKb: () => run<string>(CLASSIC_KB_JS, 25_000),
+  /** 强智经典课表页的某一周；返回该周的表 HTML */
+  qzWeek: (url: string, param: string, value: string) => run<string>(qzWeekJs(url, param, value), 20_000),
   /** 诊断：经典课表页探测摘要 */
   classicProbe: () => run<string>(CLASSIC_PROBE_JS, 25_000),
   zfFetch: (xnm: string, xqm: string) => run<ZfKb[]>(zfFetchJs(xnm, xqm)),

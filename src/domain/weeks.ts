@@ -51,11 +51,12 @@ export function parseWeekExpr(raw: string): { mask: bigint; error?: string } {
   return { mask }
 }
 
-/* 节次范围："1-2" "3-4节" "第1,2节" → [start,end] */
+/* 节次范围："1-2" "3-4节" "第1,2节" "01-02小节" → [start,end] */
 export function parsePeriodRange(raw: string): { start: number; end: number } | null {
   let s = raw.trim()
   for (const [k, v] of Object.entries(FULLWIDTH)) s = s.split(k).join(v)
-  s = s.replace(/[第节()]/g, '')
+  // 「01-02小节」（强智写法）里的「小」必须先去掉，否则会落到 ^\d+-\d+$ 之外
+  s = s.replace(/小节/g, '').replace(/[第节()]/g, '')
   let m = s.match(/^(\d+)\s*-\s*(\d+)$/)
   if (m) {
     const a = parseInt(m[1], 10), b = parseInt(m[2], 10)

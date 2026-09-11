@@ -7,6 +7,7 @@ import { parseHtml, timetableGrid } from '../domain/importers/html'
 import { SYSTEM_LABEL, detectSystem, hostOf, isTimetablePage, scrubUrl, type EduSystemId } from '../domain/edu/systems'
 import { schoolByUrl, searchSchools, urlFromQuery, type School } from '../domain/edu/schools'
 import { zfTermOptions, type ProbeResult } from '../domain/edu/scripts'
+import { betterQz, mergeQzWeeks, parseQzPage, weeksVary, type QzPage } from '../domain/edu/qiangzhi'
 import { parseZfKbList, termLabel, type ZfTerm } from '../domain/edu/zhengfang'
 import { LATEST_RELEASE_API, RELEASES_URL, isNewer, issueUrl } from '../domain/edu/release'
 import { edu, nativeEdu, type EduNav } from './edu-browser'
@@ -188,6 +189,9 @@ type Ready =
   | { kind: 'zf'; zf: NonNullable<ProbeResult['zf']>; count: number | null }
 
 const HTML_CLASS = 'tt-edu'
+
+/** 强智逐周抓取的上限：一个学期最多这么多周 */
+const MAX_WEEKS = 25
 
 /*
  * 地址栏里的加载进度：一层淡色填充从左往右铺满胶囊（Safari 的做法）。
@@ -472,26 +476,48 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
     setBusy(true)
     try {
       let out: RuleOutput | null = null
-      /* 强智：优先抓经典课表页 —— 它一次给全学期、每格都带周次；
-         新版「个人中心」的课表控件是按周渲染的，只有当前一周，导入会「只有一周」。 */
-      if (sys === 'qiangzhi') {
-        try {
-          const classic = await edu.classicKb()
-          if (classic) {
-            const o = parseHtml(classic, { mode: 'grid' })
-            if (o.courses.length > 0) out = o
-          }
-        } catch {
-          /* 经典页不可用：退回解析当前页 */
-        }
-      }
-      if (!out) out = parseHtml(await edu.pageHtml(), { mode: 'grid' })
+      /* 强智：走经典课表页（一次给全学期）。见 importQiangzhi。 */
+      if (sys === 'qiangzhi') out = await importQiangzhi()
+      if (!out || out.courses.length === 0) out = parseHtml(await edu.pageHtml(), { mode: 'grid' })
       await finish(out)
     } catch {
       await fail()
     } finally {
       setBusy(false)
     }
+  }
+
+  /**
+   * 强智专用导入：新版「个人中心」的课表控件只有当前一周，必须换数据源。
+   * 1) 用当前会话抓经典课表页（通常一次就是全学期、每格带周次）；
+   * 2) 若该页也没给出周次，就用页面自己的「周次」下拉逐周抓，按
+   *    「哪几周出现过这门课」反推周次；
+   * 3) 逐周结果若每周都一样（说明周次参数没生效），不采用，退回经典页那次解析。
+   */
+  const importQiangzhi = async (): Promise<RuleOutput | null> => {
+    let page: QzPage | null = null
+    try {
+      page = parseQzPage(await edu.classicKb())
+    } catch {
+      return null
+    }
+    if (!page) return null
+    const base = parseHtml(page.html, { mode: 'grid' })
+    if (!page.param || page.values.length < 2) return base.courses.length > 0 ? base : null
+
+    const parts: { value: string; out: RuleOutput }[] = []
+    for (const v of page.values.slice(0, MAX_WEEKS)) {
+      try {
+        const html = await edu.qzWeek(page.url, page.param, v)
+        if (!html) continue
+        const o = parseHtml(html, { mode: 'grid' })
+        if (o.courses.length > 0) parts.push({ value: v, out: o })
+      } catch {
+        /* 这一周没抓到：跳过，不影响其他周 */
+      }
+    }
+    if (!weeksVary(parts)) return base.courses.length > 0 ? base : null
+    return betterQz(base, mergeQzWeeks(parts))
   }
 
   const importZf = async (t: ZfTerm) => {
