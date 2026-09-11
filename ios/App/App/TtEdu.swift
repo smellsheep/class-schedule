@@ -490,8 +490,11 @@ public class TtEdu: CAPPlugin, CAPBridgedPlugin, WKNavigationDelegate, WKScriptM
     fileprivate func inHole(_ point: CGPoint, bounds: CGRect) -> Bool {
         guard interactive, frameTop >= 0, web != nil else { return false }
         if point.y < frameTop || point.y > bounds.height - frameBottom { return false }
+        // keep 矩形略微外扩：JS 侧的 getBoundingClientRect 与原生坐标可能差几个点
+        // （安全区、字体晚加载导致的重新布局等），宁可多留一圈给应用，
+        // 也不要让悬浮胶囊「看得见却点不到」。
         for r in keep {
-            if r.contains(point) { return false }
+            if r.insetBy(dx: -16, dy: -16).contains(point) { return false }
         }
         return true
     }
@@ -499,6 +502,7 @@ public class TtEdu: CAPPlugin, CAPBridgedPlugin, WKNavigationDelegate, WKScriptM
     // MARK: - 事件
 
     private func navSnapshot(loading: Bool, progress: Int) -> [String: Any] {
+        let kp = keep.map { "\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width)),\(Int($0.height))" }.joined(separator: ";")
         return [
             "url": web?.url?.absoluteString ?? "",
             "title": web?.title ?? "",
@@ -506,8 +510,8 @@ public class TtEdu: CAPPlugin, CAPBridgedPlugin, WKNavigationDelegate, WKScriptM
             "progress": progress,
             "canGoBack": web?.canGoBack ?? false,
             "painted": painted,
-            // 诊断：真机上核对透明/层级是否按预期生效
-            "dbg": "ft=\(Int(frameTop)) fb=\(Int(frameBottom)) hid=\(container?.isHidden ?? true) int=\(interactive) op=\(hostWebView?.isOpaque ?? true) tp=\(transparent)",
+            // 诊断：真机上核对透明/层级/keep 是否按预期生效
+            "dbg": "ft=\(Int(frameTop)) fb=\(Int(frameBottom)) hid=\(container?.isHidden ?? true) int=\(interactive) op=\(hostWebView?.isOpaque ?? true) tp=\(transparent) kp=\(keep.count)[\(kp)]",
         ]
     }
 

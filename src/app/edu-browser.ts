@@ -19,6 +19,8 @@ export interface EduNav {
   painted: boolean
   /** 主文档加载失败；'ssl' 为证书错误 */
   error?: string
+  /** 原生侧诊断串（真机排查用，格式不保证稳定） */
+  dbg?: string
 }
 
 export interface EduRect {

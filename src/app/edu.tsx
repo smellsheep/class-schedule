@@ -253,6 +253,10 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
   const [sheet, setSheet] = useState(false)
   /** 离场时学校页面的定格图；'' 表示已离场但没拿到图 */
   const [shot, setShot] = useState<string | null>(null)
+  /* 临时诊断（排查「胶囊点不到」用，确认后删） */
+  const [geom, setGeom] = useState('')
+  const [ndbg, setNdbg] = useState('')
+  const [taps, setTaps] = useState(0)
   const hole = useRef<HTMLDivElement>(null)
   const pill = useRef<HTMLButtonElement>(null)
   const left = useRef(false)
@@ -302,27 +306,54 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
 
   /* 透明洞与悬浮胶囊的矩形交给原生：洞里触摸给学校页面，胶囊留给自己；抽屉打开、预览页盖住、离场中整页不透传 */
   const departed = shot !== null
-  useEffect(() => {
+  const sendFrame = useCallback(() => {
     const h = hole.current
     const p = pill.current
     if (!h) return
-    const send = () => {
-      const a = h.getBoundingClientRect()
-      const b = p?.getBoundingClientRect()
-      void edu.frame({
-        top: a.top,
-        bottom: Math.max(0, window.innerHeight - a.bottom),
-        keep: b ? [{ x: b.left, y: b.top, w: b.width, h: b.height }] : [],
-        interactive: opened && !sheet && active && !departed,
-      })
-    }
-    send()
+    const a = h.getBoundingClientRect()
+    const b = p?.getBoundingClientRect()
+    void edu.frame({
+      top: a.top,
+      bottom: Math.max(0, window.innerHeight - a.bottom),
+      keep: b ? [{ x: b.left, y: b.top, w: b.width, h: b.height }] : [],
+      interactive: opened && !sheet && active && !departed,
+    })
+    setGeom(b ? `${Math.round(b.left)},${Math.round(b.top)},${Math.round(b.width)}x${Math.round(b.height)}` : 'none')
+  }, [opened, sheet, active, departed])
+
+  useEffect(() => {
+    sendFrame()
     if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(send)
+    const h = hole.current
+    const p = pill.current
+    if (!h) return
+    const ro = new ResizeObserver(() => sendFrame())
     ro.observe(h)
     if (p) ro.observe(p)
     return () => ro.disconnect()
-  }, [opened, sheet, showPill, active, departed])
+  }, [sendFrame, showPill])
+
+  /* 胶囊出现后补发几次几何：字体/安全区晚到位时首帧测量会偏，原生手里的 keep 矩形就过期了 */
+  useEffect(() => {
+    if (!showPill) return
+    const ts = [80, 240, 700, 1600].map((d) => window.setTimeout(() => sendFrame(), d))
+    return () => ts.forEach((t) => window.clearTimeout(t))
+  }, [showPill, sendFrame])
+
+  /* 临时诊断：核对原生是否收到 keep 矩形、点击有没有落到胶囊上 */
+  useEffect(() => {
+    if (!native || !opened) return
+    let alive = true
+    const t = window.setInterval(() => {
+      void edu.state().then((s) => {
+        if (alive && s?.dbg) setNdbg(s.dbg)
+      })
+    }, 1200)
+    return () => {
+      alive = false
+      window.clearInterval(t)
+    }
+  }, [native, opened])
 
   /* 兜底：只要浏览器页在前台，就确保 <html> 带 tt-edu（应用透明 + 隐藏旧页面）。
      原来的 setTimeout 逻辑一旦被 left.current 提前拦截，类就不会加上，旧页面就会透出来。 */
@@ -482,6 +513,7 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
   }
 
   const onImportTap = () => {
+    setTaps((n) => n + 1)
     if (busy) return
     if (ready.kind === 'zf') setSheet(true)
     else void importGeneric()
@@ -534,6 +566,14 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
           )}
           <motion.div aria-hidden initial={false} animate={{ opacity: veil ? 1 : 0 }} transition={FADE} className="pointer-events-none absolute inset-0 bg-(--c-bg)" />
           {shot && <img src={shot} alt="" className="pointer-events-none absolute inset-0 h-full w-full" />}
+          {/* 临时诊断浮层：排查「胶囊点不到」。确认后删除 */}
+          {native && opened && (
+            <div className="pointer-events-none absolute top-1 left-1 max-w-[92%] rounded bg-black/55 px-1.5 py-1 font-mono text-[9px] leading-[1.35] text-white">
+              <div>tap={taps} busy={busy ? 1 : 0} rdy={ready.kind} can={can ? 1 : 0} scr={sheet ? 1 : 0}</div>
+              <div>pill={geom || '-'}</div>
+              <div className="truncate">{ndbg || '-'}</div>
+            </div>
+          )}
         </div>
 
         {showPill && (
