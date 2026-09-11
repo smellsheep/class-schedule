@@ -611,9 +611,11 @@ private final class EduRouter: UIView {
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard let o = owner, let target = o.web else { return nil }
-        if o.inHole(point, bounds: self.bounds) {
-            return target
-        }
-        return nil
+        guard o.inHole(point, bounds: self.bounds) else { return nil }
+        // 关键：不能直接返回 target(WKWebView 本体)。那样触摸会绕过 WKWebView 内部的
+        // WKContentView，页面里的按钮/输入框手势收不到 —— 表现就是「页面出来了但点不动」。
+        // 把点换算到学校页坐标系后，让 WKWebView 自己再 hitTest 一次，落到最深层的内部视图。
+        let p = self.convert(point, to: target)
+        return target.hitTest(p, with: event)
     }
 }
