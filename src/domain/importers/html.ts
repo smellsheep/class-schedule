@@ -215,6 +215,19 @@ const LABEL_RE = /^\s*(?:授课教师|上课教师|教师|老师|上课周次|�
 /** 行内的节次片段：「01-02小节」「第1-2节」等，既不是教师也不是教室 */
 const PERIOD_INLINE_RE = /第?\s*\d{1,2}\s*[-~–—]\s*\d{1,2}\s*小节|第?\s*\d{1,2}\s*[-~–—]\s*\d{1,2}\s*节|小节|节次/g
 
+/**
+ * 从格子里写的节次取区间：「(01-02小节)」「第1-2节」→ {start:1,end:2}。
+ * 强智的课表行标签是「第一节…第十一节」，而真正占几节写在格子里，
+ * 不取这个的话卡片只会占 1 行、高度不够显示教室。
+ */
+function periodFromBlock(block: string): { start: number; end: number } | null {
+  const m = block.match(/(\d{1,2})\s*[-~–—]\s*(\d{1,2})\s*小?节/)
+  if (!m) return null
+  const a = Number(m[1])
+  const b = Number(m[2])
+  return a >= 1 && b >= a && b <= 20 ? { start: a, end: b } : null
+}
+
 /** 剥掉行内的节次与周次片段，剩下的才是教师/教室（强智常把课程、教师、节次、周次写在同一行） */
 function residualOf(line: string, weeksRe: RegExp): string {
   return line
@@ -234,7 +247,8 @@ function parseGridMode(grid: string[][], opts: HtmlGridOptions): RuleOutput {
   const seen = new Map<string, RuleCourse>()
  
   grid.slice(headerRows).forEach((cells, ri) => {
-    const pr = parsePeriodRange(cells[periodCol] ?? '') ?? { start: ri + 1, end: ri + 1 }
+    // 行标签给的节次（「1-2」「第一节」），取不到就用行号
+    const rowPr = parsePeriodRange(cells[periodCol] ?? '') ?? { start: ri + 1, end: ri + 1 }
     for (let wd = 1; wd <= 7; wd++) {
       const raw = cells[startCol + wd - 1]
       if (!raw?.trim()) continue
@@ -242,6 +256,8 @@ function parseGridMode(grid: string[][], opts: HtmlGridOptions): RuleOutput {
       for (const block of raw.split(/\n{2,}/)) {
         const lines = block.split('\n').map((l) => l.trim().replace(LABEL_RE, '').trim()).filter(Boolean)
         if (lines.length === 0) continue
+        // 节次优先取格子里写的（强智：「(01-02小节)」）
+        const pr = periodFromBlock(block) ?? rowPr
         // 周次常写在课程名后面：「大学英语(1-16周)」「高等数学1-16周」
         const nameRaw = lines[0]
         const nameWm = nameRaw.match(weeksRe)

@@ -51,7 +51,7 @@ export function parseWeekExpr(raw: string): { mask: bigint; error?: string } {
   return { mask }
 }
 
-/* 节次范围："1-2" "3-4节" "第1,2节" "01-02小节" → [start,end] */
+/* 节次范围："1-2" "3-4节" "第1,2节" "01-02小节" "第一节" → [start,end] */
 export function parsePeriodRange(raw: string): { start: number; end: number } | null {
   let s = raw.trim()
   for (const [k, v] of Object.entries(FULLWIDTH)) s = s.split(k).join(v)
@@ -62,8 +62,38 @@ export function parsePeriodRange(raw: string): { start: number; end: number } | 
     const a = parseInt(m[1], 10), b = parseInt(m[2], 10)
     return a >= 1 && b >= a ? { start: a, end: b } : null
   }
+  // 中文序号：「第一节」「第一、二节」（强智的行标签就是「第一节…第十一节」）
+  const cn = s.split(',').map((p) => cnNumber(p))
+  if (cn.length > 0 && cn.every((n) => n !== null)) {
+    const ns = cn as number[]
+    const a = Math.min(...ns), b = Math.max(...ns)
+    if (a >= 1 && b >= a) return { start: a, end: b }
+  }
   const nums = s.split(',').map((x) => parseInt(x.trim(), 10)).filter((n) => !isNaN(n))
   if (!nums.length) return null
   const a = Math.min(...nums), b = Math.max(...nums)
   return a >= 1 && b >= a ? { start: a, end: b } : null
+}
+
+const CN_NUM: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }
+
+/** 中文序号 → 数字：一 / 十 / 十一 / 十八 / 二十 / 二十一；非纯中文序号返回 null */
+export function cnNumber(raw: string): number | null {
+  const t = raw.trim()
+  if (!t || /[^\u4e00-\u9fa5]/.test(t)) return null
+  if (t === '十') return 10
+  if (t.charAt(0) === '十') {
+    if (t.length === 1) return 10
+    const b = CN_NUM[t.charAt(1)]
+    return b != null ? 10 + b : null
+  }
+  const a = CN_NUM[t.charAt(0)]
+  if (a == null) return null
+  if (t.length === 1) return a
+  if (t.charAt(1) === '十') {
+    if (t.length === 2) return a * 10
+    const b = CN_NUM[t.charAt(2)]
+    return b != null ? a * 10 + b : null
+  }
+  return null
 }

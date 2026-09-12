@@ -4,10 +4,11 @@ import { fmtMinutes } from '../domain/dates'
 import {
   DURATION_STEP, MAX_DURATION, MAX_PERIODS, MIN_DURATION, MIN_PERIODS,
   breakBefore, draftFromGrid, endOf, gridFromDraft, invalidPeriods,
-  resetEnd, setCount, setDuration, setEnd, setStart, type ScheduleDraft,
+  parseScheduleText, resetEnd, setCount, setDuration, setEnd, setStart, type ScheduleDraft,
 } from '../domain/schedule'
 import { store } from './store'
-import { Page, PrimaryButton, Sheet, SheetClose, SheetHead, Stepper, Switch, TimeWheels, TopBar } from './ui'
+import { nativeToast } from './widgets'
+import { Page, PrimaryButton, Row, Sheet, SheetClose, SheetHead, Stepper, Switch, TimeWheels, TopBar } from './ui'
 
 /* 作息时间：与原型 ScheduleScreen 逐屏一致 */
 
@@ -31,6 +32,7 @@ function ArrowIcon() {
 export function SchedulePage({ sem, onBack }: { sem: Semester; onBack: () => void }) {
   const [d, setD] = useState<ScheduleDraft>(() => draftFromGrid(sem.timeGrid))
   const [pick, setPick] = useState<Pick | null>(null)
+  const [importing, setImporting] = useState(false)
   const bad = useMemo(() => new Set(invalidPeriods(d)), [d])
   const n = d.starts.length
   const dirty = useMemo(() => JSON.stringify(gridFromDraft(d)) !== JSON.stringify(sem.timeGrid), [d, sem.timeGrid])
@@ -40,7 +42,11 @@ export function SchedulePage({ sem, onBack }: { sem: Semester; onBack: () => voi
       <div className="flex-1 overflow-y-auto px-5 pb-[130px] [scrollbar-width:none]">
         <TopBar title="作息时间" onBack={onBack} />
 
-        <div className="mt-6 rounded-[18px] bg-(--c-surface) px-4">
+        <div className="mt-6 divide-y divide-(--c-surface2) overflow-hidden rounded-[16px] bg-(--c-surface)">
+          <Row title="从时间表导入" desc="粘贴学校「教学时间表」的文字，自动套用每节时间" onClick={() => setImporting(true)} />
+        </div>
+
+        <div className="mt-5 rounded-[18px] bg-(--c-surface) px-4">
           <div className="flex items-center py-3">
             <span className="flex-1 text-[14px] font-semibold text-(--c-ink)">总节数</span>
             <Stepper value={n} unit="节" min={MIN_PERIODS} max={MAX_PERIODS} onChange={(v) => setD(setCount(d, v))} />
@@ -123,7 +129,73 @@ export function SchedulePage({ sem, onBack }: { sem: Semester; onBack: () => voi
           onClose={() => setPick(null)}
         />
       )}
+
+      {importing && (
+        <ScheduleImportSheet
+          onApply={(next) => {
+            setD(next)
+            nativeToast(`已套用 ${next.starts.length} 节时间，记得点保存`)
+          }}
+          onClose={() => setImporting(false)}
+        />
+      )}
     </Page>
+  )
+}
+
+/**
+ * 粘贴学校「教学时间表」的文字，解析出每节的上课时间直接套用。
+ * 认「第1节 08:30-9:15」「第 2 节 9:25—10:10」「第一节 8:30-9:15」；
+ * 「预备」「上午/下午/晚上」等无关行忽略。
+ */
+function ScheduleImportSheet({ onApply, onClose }: { onApply: (d: ScheduleDraft) => void; onClose: () => void }) {
+  const dismiss = useRef<(() => void) | null>(null)
+  const [text, setText] = useState('')
+  const parsed = useMemo(() => parseScheduleText(text), [text])
+  const draft = useMemo(() => (parsed.slots.length > 0 ? draftFromGrid(parsed.slots) : null), [parsed])
+  const empty = text.trim() !== '' && parsed.slots.length === 0
+  return (
+    <Sheet
+      onClose={onClose}
+      dismissRef={dismiss}
+      className="px-5 pb-1"
+      header={<SheetHead title="导入上课时间" sub="粘贴学校「教学时间表」的文字" trail={<SheetClose onClick={() => dismiss.current?.()} />} />}
+      footer={
+        <div className="px-5 pt-2">
+          <PrimaryButton
+            disabled={!draft}
+            onClick={() => {
+              if (!draft) return
+              onApply(draft)
+              dismiss.current?.()
+            }}
+          >
+            {parsed.slots.length > 0 ? `套用 ${parsed.slots.length} 节时间` : '套用'}
+          </PrimaryButton>
+        </div>
+      }
+    >
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={5}
+        placeholder={'第1节 08:30-9:15\n第2节 9:25-10:10\n…'}
+        className="w-full resize-none rounded-[14px] bg-(--c-row-muted) px-3.5 py-3 text-[13.5px] font-medium text-(--c-ink) outline-none placeholder:text-(--c-ink5)"
+      />
+      {parsed.slots.length > 0 && (
+        <div className="mt-3 max-h-[240px] space-y-1.5 overflow-y-auto [scrollbar-width:none]">
+          {parsed.slots.map((s) => (
+            <div key={s.index} className="flex items-center rounded-[12px] bg-(--c-row-muted) px-3.5 py-2">
+              <span className="w-14 flex-none text-[12.5px] font-bold text-(--c-ink4)">第 {s.index} 节</span>
+              <span className="flex-1 text-[13.5px] font-semibold tabular-nums text-(--c-ink)">{fmtMinutes(s.start)} – {fmtMinutes(s.end)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {empty && (
+        <div className="mt-3 text-[12.5px] font-medium text-(--c-danger)">没认出节次时间，请确认内容里有「第1节 08:30-9:15」这样的行</div>
+      )}
+    </Sheet>
   )
 }
 

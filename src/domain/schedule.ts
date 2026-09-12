@@ -1,4 +1,5 @@
 import type { Minutes, TimeSlot } from './types'
+import { cnNumber } from './weeks'
 
 /*
  * 作息时间的编辑模型：每节只记开始时刻，下课 = 开始 + 标准时长；某节下课不同就单独记一个覆盖值。
@@ -48,6 +49,36 @@ export function draftFromGrid(grid: TimeSlot[]): ScheduleDraft {
     duration,
     ends: slots.map((s) => (s.end - s.start === duration ? null : s.end)),
   }
+}
+
+/**
+ * 从学校「教学时间表」的文字里提取每节的上课时间，免去逐节手改。
+ * 认这些写法：「第1节 08:30-9:15」「第 2 节 9:25—10:10」「第一节 8:30-9:15」；
+ * 「预备」「上午/下午/晚上」等无关行会被忽略；单元格分行粘贴（节次与时间各占一行）也能认。
+ */
+const SCHEDULE_ROW_RE = /第\s*([0-9]{1,2}|[一二三四五六七八九十]{1,3})\s*节\s*[:：]?[^0-9]{0,10}([0-9]{1,2})\s*[:：]\s*([0-9]{2})\s*[-~–—－ー]\s*([0-9]{1,2})\s*[:：]\s*([0-9]{2})/g
+
+export interface ParsedSchedule {
+  slots: TimeSlot[]
+  /** 跳过的可疑项，给用户看 */
+  warnings: string[]
+}
+
+export function parseScheduleText(text: string): ParsedSchedule {
+  const warnings: string[] = []
+  const found = new Map<number, TimeSlot>()
+  for (const m of text.replace(/\u00a0/g, ' ').matchAll(SCHEDULE_ROW_RE)) {
+    const idx = /^[0-9]+$/.test(m[1]) ? Number(m[1]) : cnNumber(m[1])
+    if (idx == null || idx < 1 || idx > MAX_PERIODS) continue
+    const start = Number(m[2]) * 60 + Number(m[3])
+    const end = Number(m[4]) * 60 + Number(m[5])
+    if (end <= start) {
+      warnings.push(`第 ${idx} 节时间不合法：${m[0].replace(/\s+/g, ' ').trim()}`)
+      continue
+    }
+    found.set(idx, { index: idx, start, end })
+  }
+  return { slots: [...found.values()].sort((a, b) => a.index - b.index), warnings }
 }
 
 export function endOf(d: ScheduleDraft, i: number): Minutes {

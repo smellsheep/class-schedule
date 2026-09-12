@@ -215,6 +215,18 @@ describe('强智课表：逐周读页面，反推每门课的周次', () => {
     expect(weekCoverage(out)).toBe(16)
   })
 
+  it('节次取格子里写的「(01-02小节)」，卡片才会跨两节', () => {
+    const out = kb('<tr><td>第一节</td><td>专业教育<br>教师: 李玲<br>(01-02小节)第2-16周(全周)</td><td></td></tr>')
+    expect(out.courses[0]).toMatchObject({
+      name: '专业教育', teacher: '李玲', startPeriod: 1, endPeriod: 2, weeks: '2-16',
+    })
+  })
+
+  it('行标签是「第一节」这种中文序号也能解析', () => {
+    const out = kb('<tr><td>第一节</td><td>高等数学<br>1-16周</td><td></td></tr>')
+    expect(out.courses[0]).toMatchObject({ startPeriod: 1, endPeriod: 1 })
+  })
+
   it('逐周结果合并：每门课的周次 = 它出现过的那几周', () => {
     // 注意：格子里故意不写周次，验证「靠出现周反推」也能算对
     const w1 = kb('<tr><td>01-02小节</td><td>高等数学<br>教师: 张三</td><td></td></tr>')

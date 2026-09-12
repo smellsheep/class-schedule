@@ -180,6 +180,16 @@ function __rowsOf(win) {
       var tag = String(kids[c].tagName || '').toLowerCase();
       if (tag !== 'td' && tag !== 'th') continue;
       var txt = kids[c].innerText || kids[c].textContent || '';
+      /* 强智常把教室/教师塞在 title 属性里（悬停提示），一并收集成额外行 */
+      try {
+        var titled = kids[c].querySelectorAll('[title]');
+        for (var q = 0; q < titled.length; q++) {
+          var tv = titled[q].getAttribute('title');
+          if (tv && txt.indexOf(tv) < 0) txt += '\\n' + tv;
+        }
+        var own = kids[c].getAttribute ? kids[c].getAttribute('title') : '';
+        if (own && txt.indexOf(own) < 0) txt += '\\n' + own;
+      } catch (e) {}
       cells.push(txt.split('\\n').map(function (x) { return x.trim(); }).filter(Boolean).join('\\n'));
     }
     out.push(cells);
