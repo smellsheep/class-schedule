@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
-import { CLASSIC_KB_JS, CLASSIC_PROBE_JS, PAGE_HTML_JS, PAGE_TEXT_JS, PROBE_JS, QZ_ALL_WEEKS_JS, wrapRun, zfFetchJs, type ProbeResult } from '../domain/edu/scripts'
+import { CLASSIC_PROBE_JS, PAGE_HTML_JS, PAGE_TEXT_JS, PROBE_JS, QZ_WEEKS_JS, wrapRun, zfFetchJs, type ProbeResult } from '../domain/edu/scripts'
 import type { ZfKb } from '../domain/edu/zhengfang'
 import { uid } from '../domain/store'
 
@@ -186,10 +186,8 @@ export const edu = {
     return () => void h.then((x) => x.remove())
   },
   probe: () => run<ProbeResult>(PROBE_JS),
-  /** 强智经典课表页（整学期）的表 HTML；拿不到返回空串 */
-  classicKb: () => run<string>(CLASSIC_KB_JS, 25_000),
-  /** 把当前页的「周次」下拉切到「全部」后读回课表表 HTML；没这类控件返回空串 */
-  qzAllWeeks: () => run<string>(QZ_ALL_WEEKS_JS, 25_000),
+  /** 强智：按页面自己的周次下拉逐周读一遍，返回 [{n:周次, rows:单元格矩阵}] 的 JSON 串 */
+  qzWeeks: () => run<string>(QZ_WEEKS_JS, 120_000),
   /** 诊断：经典课表页探测摘要 */
   classicProbe: () => run<string>(CLASSIC_PROBE_JS, 25_000),
   zfFetch: (xnm: string, xqm: string) => run<ZfKb[]>(zfFetchJs(xnm, xqm)),

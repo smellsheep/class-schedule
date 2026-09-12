@@ -106,38 +106,123 @@ return (win.document.body && win.document.body.innerText) || '';
 `
 
 /**
- * 强智（jsxsd）**经典课表页**：一次返回整学期课表，每个格子里都带周次
- * （如「大学英语 / 1-16周 / 张三 / 一教101」）。
- * 用页面自己的会话直接抓，不跳转、不改动用户当前所在页面。
- * 只回传含「星期」表头的那张表的 HTML（页面别的内容不带，省桥接带宽）；
- * 拿不到就返回空串，调用方退回解析用户当前所在页面。
+ * 强智「教学时间表」逐周读取。
+ *
+ * 为什么要逐周：页面默认只渲染**当前选中的那一周**，而且不同版本格子里写的东西
+ * 不一样（有的是「第2-16周」，有的干脆不带周次）。所以直接**按页面自己的周次下拉
+ * 一周围一周围地走一遍**，用「哪几周出现过这门课」反推每门课的真实周次 ——
+ * 不依赖格子里的文字格式，结果一定准。
+ *
+ * 返回 JSON：[{ v: 周次值, rows: [[该行各单元格文本, ...], ...] }]
+ * 页面里找不到周次控件就返回空串，调用方退回「解析当前页」。
  */
-export const CLASSIC_KB_JS = `
-var urls = ['/jsxsd/xskb/xskb_list.do', '/jsxsd/xskb/xskb_list.do?Ves632DSdyV=NEW_XSD_PYGL'];
-var page = '';
-for (var i = 0; i < urls.length; i++) {
-  try {
-    var res = await fetch(urls[i], { credentials: 'include' });
-    if (!res.ok) continue;
-    var t = await res.text();
-    // 登录页/错误页没有「星期」表头；课表页一定有
-    if (t.length > 800 && /星期/.test(t)) { page = t; break; }
-  } catch (e) {}
-}
-if (!page) return '';
+export const QZ_WEEKS_JS = `
+${FRAME_FIND}
 
-/* 按嵌套深度配对切出所有 table，挑含「星期」且自身不再套表的那张（真正的课表） */
-var re = /<table\\b[^>]*>|<\\/table\\s*>/gi, m, stack = [], spans = [];
-while ((m = re.exec(page))) {
-  if (m[0].charAt(1) === '/') { var s = stack.pop(); if (s !== undefined) spans.push([s, re.lastIndex]); }
-  else stack.push(m.index);
+/* 周次下拉：选项文本像「第X周」的 >= 2 个的那个 select */
+function __weekSelect(doc) {
+  var sels = doc.getElementsByTagName('select');
+  for (var i = 0; i < sels.length; i++) {
+    var opts = sels[i].options || [];
+    var n = 0;
+    for (var j = 0; j < opts.length; j++) {
+      if (/^第?[0-9一二三四五六七八九十]+周$/.test(String(opts[j].text || '').replace(/\\s/g, ''))) n++;
+    }
+    if (n >= 2) return sels[i];
+  }
+  return null;
 }
-for (var k = 0; k < spans.length; k++) {
-  var seg = page.slice(spans[k][0], spans[k][1]);
-  if (!/星期/.test(seg)) continue;
-  if (!/<table/i.test(seg.slice(seg.indexOf('>') + 1))) return seg;
+
+/* 选某一项：优先点 layui 渲染出来的 dd，其次改原生 select 并派发 change */
+function __pick(sel, value) {
+  try {
+    var box = sel.closest ? sel.closest('.layui-form-select') : null;
+    if (box) {
+      var dd = box.querySelector('dd[lay-value="' + value + '"]');
+      if (dd) { dd.click(); return true; }
+    }
+  } catch (e) {}
+  try {
+    sel.value = value;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  } catch (e) {}
+  return false;
 }
-return '';
+
+/* 取含「星期」的那张表的每行单元格文本 */
+function __rowsOf(win) {
+  var html = win.document.documentElement.outerHTML;
+  var re = /<table\\b[^>]*>|<\\/table\\s*>/gi, m, stack = [], spans = [];
+  while ((m = re.exec(html))) {
+    if (m[0].charAt(1) === '/') { var s = stack.pop(); if (s !== undefined) spans.push([s, re.lastIndex]); }
+    else stack.push(m.index);
+  }
+  var table = '';
+  for (var i = 0; i < spans.length; i++) {
+    var seg = html.slice(spans[i][0], spans[i][1]);
+    if (!/星期/.test(seg)) continue;
+    if (!/<table/i.test(seg.slice(seg.indexOf('>') + 1))) { table = seg; break; }
+  }
+  if (!table) return null;
+  var out = [];
+  var trs = table.match(/<tr[\\s\\S]*?<\\/tr>/gi) || [];
+  for (var r = 0; r < trs.length; r++) {
+    var tds = trs[r].match(/<t[dh][\\s\\S]*?<\\/t[dh]>/gi) || [];
+    var cells = [];
+    for (var c = 0; c < tds.length; c++) {
+      var txt = tds[c]
+        .replace(/<br\\s*\\/?\\s*>/gi, '\\n')
+        .replace(/<\\/(?:div|p|li|font|span)\\s*>/gi, '\\n')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/[ \\t]+/g, ' ');
+      cells.push(txt.split('\\n').map(function (x) { return x.trim(); }).filter(Boolean).join('\\n'));
+    }
+    out.push(cells);
+  }
+  return out;
+}
+
+/* 选项文本 → 周次数字：「第一周」/「第10周」/「1周」→ 1 / 10 / 1 */
+function __weekNum(text) {
+  var t = String(text || '').replace(/\\s/g, '').replace(/^第/, '').replace(/周$/, '');
+  if (/^[0-9]+$/.test(t)) return parseInt(t, 10);
+  var d = '一二三四五六七八九';
+  if (t === '十') return 10;
+  if (t.charAt(0) === '十') { var a = d.indexOf(t.charAt(1)); return a >= 0 ? 10 + a + 1 : 0; }
+  var i = d.indexOf(t.charAt(0));
+  if (i < 0) return 0;
+  if (t.length === 1) return i + 1;
+  if (t.charAt(1) === '十') {
+    var b = t.length > 2 ? d.indexOf(t.charAt(2)) : -1;
+    return (i + 1) * 10 + (b >= 0 ? b + 1 : 0);
+  }
+  return 0;
+}
+
+var win0 = __findWin(window, 0) || window;
+var sel = __weekSelect(win0.document);
+if (!sel) return '';
+
+var opts = sel.options || [];
+var targets = [];
+for (var k = 0; k < opts.length; k++) {
+  var t = String(opts[k].text || '').replace(/\\s/g, '');
+  if (!/^第?[0-9一二三四五六七八九十]+周$/.test(t)) continue;
+  var n = __weekNum(t);
+  if (n >= 1) targets.push({ v: String(opts[k].value), n: n });
+}
+if (targets.length < 2) return '';
+
+var weeks = [];
+for (var w = 0; w < targets.length && w < 25; w++) {
+  if (!__pick(sel, targets[w].v)) continue;
+  for (var s2 = 0; s2 < 4; s2++) { await new Promise(function (r) { setTimeout(r, 200); }); }
+  var rows = __rowsOf(__findWin(window, 0) || window);
+  if (rows) weeks.push({ n: targets[w].n, rows: rows });
+}
+return JSON.stringify(weeks);
 `
 
 /** 诊断：经典课表页探测摘要（HTTP 状态 / 长度 / 是否含表头 / 是否被弹回登录页） */

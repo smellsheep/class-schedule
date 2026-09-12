@@ -3,11 +3,11 @@ import { animate, motion, useIsPresent, useMotionValue, useTransform } from 'mot
 import { App as CapApp } from '@capacitor/app'
 import type { NormalizedCourse, RuleOutput } from '../domain/importer'
 import type { RuleManifest } from '../domain/rules'
-import { parseHtml, timetableGrid } from '../domain/importers/html'
+import { parseGrid, parseHtml, timetableGrid } from '../domain/importers/html'
 import { SYSTEM_LABEL, detectSystem, hostOf, isTimetablePage, scrubUrl, type EduSystemId } from '../domain/edu/systems'
 import { schoolByUrl, searchSchools, urlFromQuery, type School } from '../domain/edu/schools'
 import { zfTermOptions, type ProbeResult } from '../domain/edu/scripts'
-import { pickBetter } from '../domain/edu/qiangzhi'
+import { mergeByWeeks } from '../domain/edu/qiangzhi'
 import { parseZfKbList, termLabel, type ZfTerm } from '../domain/edu/zhengfang'
 import { LATEST_RELEASE_API, RELEASES_URL, isNewer, issueUrl } from '../domain/edu/release'
 import { edu, nativeEdu, type EduNav } from './edu-browser'
@@ -470,34 +470,46 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
   }
 
   /**
-   * 导入：目标是拿到**整学期、每周各自的课**。
-   * 强智「教学时间表」默认只渲染当前选中的那一周，所以：
-   * 1) 先按原样读一次（不改动页面）；
-   * 2) 把页面上的「周次」下拉切到「全部」再读一次（页面一次列出整学期的课）；
-   * 3) 强智经典课表页 /jsxsd/xskb/xskb_list.do 再读一次；
-   * 三份里取最完整的一份（课程条数优先，其次周次覆盖面）。
+   * 导入：目标是**每周各自的课**（第一周有什么、第二周有什么…），不是一份课程清单。
+   * 强智「教学时间表」默认只渲染当前选中的那一周，且格子里未必写周次，所以：
+   * 按页面自己的周次下拉**逐周读一遍**，用「哪几周出现过这门课」反推每门课的真实周次。
+   * 周次控件不可用时退回解析当前页（那里可能自带周次）。
    */
   const importGeneric = async () => {
     setBusy(true)
     try {
-      const curHtml = await edu.pageHtml().catch(() => '')
-      let allHtml = ''
-      let classicHtml = ''
-      if (sys === 'qiangzhi') {
-        allHtml = await edu.qzAllWeeks().catch(() => '')
-        classicHtml = await edu.classicKb().catch(() => '')
-      }
-      const out = pickBetter(
-        allHtml ? parseHtml(allHtml, { mode: 'grid' }) : null,
-        curHtml ? parseHtml(curHtml, { mode: 'grid' }) : null,
-        classicHtml ? parseHtml(classicHtml, { mode: 'grid' }) : null,
-      )
-      await finish(out ?? { courses: [], diagnostics: [] })
+      let out: RuleOutput | null = null
+      if (sys === 'qiangzhi') out = await importQiangzhiWeeks()
+      if (!out || out.courses.length === 0) out = parseHtml(await edu.pageHtml(), { mode: 'grid' })
+      await finish(out)
     } catch {
       await fail()
     } finally {
       setBusy(false)
     }
+  }
+
+  /** 强智：逐周读页面 → 每门课的周次 = 它出现过的那几周 */
+  const importQiangzhiWeeks = async (): Promise<RuleOutput | null> => {
+    let raw = ''
+    try {
+      raw = await edu.qzWeeks()
+    } catch {
+      return null
+    }
+    if (!raw) return null
+    let weeks: { n: number; rows: string[][] }[]
+    try {
+      weeks = JSON.parse(raw) as { n: number; rows: string[][] }[]
+    } catch {
+      return null
+    }
+    const parts = weeks
+      .filter((w) => Array.isArray(w?.rows) && w.rows.length > 0)
+      .map((w) => ({ n: Number(w.n), out: parseGrid(w.rows) }))
+      .filter((p) => Number.isFinite(p.n) && p.out.courses.length > 0)
+    if (parts.length < 2) return null
+    return mergeByWeeks(parts)
   }
 
   const importZf = async (t: ZfTerm) => {

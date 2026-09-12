@@ -4,7 +4,7 @@ import { detectSystem, hostOf, isTimetablePage, scrubUrl } from '../edu/systems'
 import { schoolByUrl, schoolCount, searchSchools, urlFromQuery } from '../edu/schools'
 import { wrapRun, zfTermOptions, PROBE_JS } from '../edu/scripts'
 import { isNewer, issueUrl } from '../edu/release'
-import { pickBetter, weekCoverage } from '../edu/qiangzhi'
+import { mergeByWeeks, weekCoverage } from '../edu/qiangzhi'
 import { parseHtml } from '../importers/html'
 
 describe('正方新版课表解析', () => {
@@ -192,7 +192,7 @@ describe('非正方系统兜底：页面表格通用解析', () => {
   })
 })
 
-describe('强智课表：一次读全学期（不逐周抓取）', () => {
+describe('强智课表：逐周读页面，反推每门课的周次', () => {
   const kb = (rows: string) =>
     parseHtml(`<table><tr><th>节次</th><th>星期一</th><th>星期二</th></tr>${rows}</table>`, { mode: 'grid' })
 
@@ -215,15 +215,16 @@ describe('强智课表：一次读全学期（不逐周抓取）', () => {
     expect(weekCoverage(out)).toBe(16)
   })
 
-  it('pickBetter：课程多的优先；条数相同看周次覆盖面', () => {
-    const few = kb('<tr><td>01-02小节</td><td>高等数学<br>1-16周</td><td></td></tr>')
-    const many = kb('<tr><td>01-02小节</td><td>高等数学<br>1-16周</td><td>大学英语<br>1-16周</td></tr>')
-    expect(pickBetter(few, many)?.courses).toHaveLength(2)
-    expect(pickBetter(many, few)?.courses).toHaveLength(2)
-    expect(pickBetter(null, null)).toBeNull()
-    const narrow = kb('<tr><td>01-02小节</td><td>高等数学<br>2周</td><td></td></tr>')
-    const wide = kb('<tr><td>01-02小节</td><td>高等数学<br>1-16周</td><td></td></tr>')
-    expect(weekCoverage(pickBetter(narrow, wide)!)).toBe(16)
+  it('逐周结果合并：每门课的周次 = 它出现过的那几周', () => {
+    // 注意：格子里故意不写周次，验证「靠出现周反推」也能算对
+    const w1 = kb('<tr><td>01-02小节</td><td>高等数学<br>教师: 张三</td><td></td></tr>')
+    const w2 = kb('<tr><td>01-02小节</td><td>高等数学<br>教师: 张三</td><td>大学英语<br>教师: 李四</td></tr>')
+    const w3 = kb('<tr><td>01-02小节</td><td>高等数学<br>教师: 张三</td><td></td></tr>')
+    const merged = mergeByWeeks([{ n: 1, out: w1 }, { n: 2, out: w2 }, { n: 3, out: w3 }])
+    const byName = Object.fromEntries(merged.courses.map((x) => [x.name, x.weeks]))
+    expect(byName['高等数学']).toBe('1,2,3')
+    expect(byName['大学英语']).toBe('2')
+    expect(merged.courses).toHaveLength(2)
   })
 })
 

@@ -62,6 +62,14 @@ export function timetableGrid(html: string): string[][] {
   return extractTable(html, autoTableIndex(html))
 }
 
+/** 直接解析已经拿到的单元格矩阵（逐周抓回来的数据用这个，不再经过 HTML） */
+export function parseGrid(grid: string[][], opts: HtmlGridOptions = { mode: 'grid' }): RuleOutput {
+  if (grid.length === 0) {
+    return { courses: [], diagnostics: [{ level: 'error', code: 'NO_TABLE', message: '页面中没有找到课表表格' }] }
+  }
+  return parseGridMode(grid, opts)
+}
+
 /** 提取 HTML 里第 tableIndex 个 <table> 的单元格矩阵（已展开 rowspan/colspan） */
 export function extractTable(html: string, tableIndex = 0): string[][] {
   const tableSpan = tableSpans(html)[tableIndex]
