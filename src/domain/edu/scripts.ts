@@ -113,7 +113,7 @@ return (win.document.body && win.document.body.innerText) || '';
  * 一周围一周围地走一遍**，用「哪几周出现过这门课」反推每门课的真实周次 ——
  * 不依赖格子里的文字格式，结果一定准。
  *
- * 返回 JSON：[{ v: 周次值, rows: [[该行各单元格文本, ...], ...] }]
+ * 返回 JSON：[{ n: 周次数字, rows: [[该行各单元格文本, ...], ...] }]
  * 页面里找不到周次控件就返回空串，调用方退回「解析当前页」。
  */
 export const QZ_WEEKS_JS = `
@@ -138,8 +138,10 @@ function __pick(sel, value) {
   try {
     var box = sel.closest ? sel.closest('.layui-form-select') : null;
     if (box) {
-      var dd = box.querySelector('dd[lay-value="' + value + '"]');
-      if (dd) { dd.click(); return true; }
+      var dds = box.getElementsByTagName('dd');
+      for (var i = 0; i < dds.length; i++) {
+        if (String(dds[i].getAttribute('lay-value')) === String(value)) { dds[i].click(); return true; }
+      }
     }
   } catch (e) {}
   try {
@@ -150,33 +152,34 @@ function __pick(sel, value) {
   return false;
 }
 
-/* 取含「星期」的那张表的每行单元格文本 */
+/*
+ * 取含「星期」的那张表（最内层）每行的单元格文本。
+ * 直接用 DOM 而不是整页正则：快得多，而且 innerText 天然把 <br> / 块级元素当换行，
+ * 正好对上「课程名 / 教师: xxx / (01-02小节)第2-16周(全周)」这种多行单元格。
+ */
 function __rowsOf(win) {
-  var html = win.document.documentElement.outerHTML;
-  var re = /<table\\b[^>]*>|<\\/table\\s*>/gi, m, stack = [], spans = [];
-  while ((m = re.exec(html))) {
-    if (m[0].charAt(1) === '/') { var s = stack.pop(); if (s !== undefined) spans.push([s, re.lastIndex]); }
-    else stack.push(m.index);
+  var tables = win.document.getElementsByTagName('table');
+  var pick = null;
+  for (var i = 0; i < tables.length; i++) {
+    var t = tables[i];
+    if (!/星期/.test(t.innerText || t.textContent || '')) continue;
+    var subs = t.getElementsByTagName('table');
+    var hasInner = false;
+    for (var j = 0; j < subs.length; j++) {
+      if (/星期/.test(subs[j].innerText || subs[j].textContent || '')) { hasInner = true; break; }
+    }
+    if (!hasInner) { pick = t; break; }
   }
-  var table = '';
-  for (var i = 0; i < spans.length; i++) {
-    var seg = html.slice(spans[i][0], spans[i][1]);
-    if (!/星期/.test(seg)) continue;
-    if (!/<table/i.test(seg.slice(seg.indexOf('>') + 1))) { table = seg; break; }
-  }
-  if (!table) return null;
+  if (!pick) return null;
   var out = [];
-  var trs = table.match(/<tr[\\s\\S]*?<\\/tr>/gi) || [];
+  var trs = pick.getElementsByTagName('tr');
   for (var r = 0; r < trs.length; r++) {
-    var tds = trs[r].match(/<t[dh][\\s\\S]*?<\\/t[dh]>/gi) || [];
     var cells = [];
-    for (var c = 0; c < tds.length; c++) {
-      var txt = tds[c]
-        .replace(/<br\\s*\\/?\\s*>/gi, '\\n')
-        .replace(/<\\/(?:div|p|li|font|span)\\s*>/gi, '\\n')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/&nbsp;/g, ' ')
-        .replace(/[ \\t]+/g, ' ');
+    var kids = trs[r].children;
+    for (var c = 0; c < kids.length; c++) {
+      var tag = String(kids[c].tagName || '').toLowerCase();
+      if (tag !== 'td' && tag !== 'th') continue;
+      var txt = kids[c].innerText || kids[c].textContent || '';
       cells.push(txt.split('\\n').map(function (x) { return x.trim(); }).filter(Boolean).join('\\n'));
     }
     out.push(cells);
@@ -216,10 +219,22 @@ for (var k = 0; k < opts.length; k++) {
 if (targets.length < 2) return '';
 
 var weeks = [];
+var last = '';
 for (var w = 0; w < targets.length && w < 25; w++) {
   if (!__pick(sel, targets[w].v)) continue;
-  for (var s2 = 0; s2 < 4; s2++) { await new Promise(function (r) { setTimeout(r, 200); }); }
-  var rows = __rowsOf(__findWin(window, 0) || window);
+  /* 轮询到表格内容真的变了再读，避免 AJAX 还没回来就读到上一周 */
+  var rows = null;
+  for (var s2 = 0; s2 < 12; s2++) {
+    await new Promise(function (r) { setTimeout(r, 150); });
+    var cur = __rowsOf(__findWin(window, 0) || window);
+    if (!cur) continue;
+    var sig = JSON.stringify(cur);
+    if (sig !== last) { rows = cur; last = sig; break; }
+  }
+  if (!rows) {
+    var fallback = __rowsOf(__findWin(window, 0) || window);
+    if (fallback) { rows = fallback; last = JSON.stringify(fallback); }
+  }
   if (rows) weeks.push({ n: targets[w].n, rows: rows });
 }
 return JSON.stringify(weeks);
