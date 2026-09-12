@@ -106,96 +106,41 @@ return (win.document.body && win.document.body.innerText) || '';
 `
 
 /**
- * 强智（jsxsd）**经典课表页**：一次返回全学期课表，每个格子里都带周次
- * （新版「个人中心」的课表控件是按周渲染的，只有当前一周）。
+ * 强智（jsxsd）**经典课表页**：一次返回整学期课表，每个格子里都带周次
+ * （如「大学英语 / 1-16周 / 张三 / 一教101」）。
  * 用页面自己的会话直接抓，不跳转、不改动用户当前所在页面。
- *
- * 返回 JSON 串：{ url, html, param, values }
- *   html   —— 只取含「星期」表头的那张表（页面别的内容不带，省桥接带宽）
- *   param  —— 页面里「周次」下拉的参数名（用来逐周再抓）
- *   values —— 该下拉的可选周次
- * 拿不到就返回空串，调用方退回解析当前页。
+ * 只回传含「星期」表头的那张表的 HTML（页面别的内容不带，省桥接带宽）；
+ * 拿不到就返回空串，调用方退回解析用户当前所在页面。
  */
 export const CLASSIC_KB_JS = `
 var urls = ['/jsxsd/xskb/xskb_list.do', '/jsxsd/xskb/xskb_list.do?Ves632DSdyV=NEW_XSD_PYGL'];
 var page = '';
-var hitUrl = '';
 for (var i = 0; i < urls.length; i++) {
   try {
     var res = await fetch(urls[i], { credentials: 'include' });
     if (!res.ok) continue;
     var t = await res.text();
     // 登录页/错误页没有「星期」表头；课表页一定有
-    if (t.length > 800 && /星期/.test(t)) { page = t; hitUrl = urls[i]; break; }
+    if (t.length > 800 && /星期/.test(t)) { page = t; break; }
   } catch (e) {}
 }
 if (!page) return '';
 
-/* 按嵌套深度切出所有 table，挑含「星期」且自身不再套表的那张（真正的课表） */
-function __kbTable(html) {
-  var re = /<table\\b[^>]*>|<\\/table\\s*>/gi, m, stack = [], spans = [];
-  while ((m = re.exec(html))) {
-    if (m[0].charAt(1) === '/') { var s = stack.pop(); if (s !== undefined) spans.push([s, re.lastIndex]); }
-    else stack.push(m.index);
-  }
-  for (var i = 0; i < spans.length; i++) {
-    var seg = html.slice(spans[i][0], spans[i][1]);
-    if (!/星期/.test(seg)) continue;
-    if (!/<table/i.test(seg.slice(seg.indexOf('>') + 1))) return seg;
-  }
-  for (var j = 0; j < spans.length; j++) {
-    var seg2 = html.slice(spans[j][0], spans[j][1]);
-    if (/星期/.test(seg2)) return seg2;
-  }
-  return '';
+/* 按嵌套深度配对切出所有 table，挑含「星期」且自身不再套表的那张（真正的课表） */
+var re = /<table\\b[^>]*>|<\\/table\\s*>/gi, m, stack = [], spans = [];
+while ((m = re.exec(page))) {
+  if (m[0].charAt(1) === '/') { var s = stack.pop(); if (s !== undefined) spans.push([s, re.lastIndex]); }
+  else stack.push(m.index);
 }
-
-/* 「周次」下拉：选项值大多是个位数/两位数（1..40）的那个 select */
-var param = '', values = [];
-var sels = page.match(/<select[\\s\\S]*?<\\/select>/gi) || [];
-var best = 0;
-for (var k = 0; k < sels.length; k++) {
-  var nm = sels[k].match(/\\bname\\s*=\\s*["']?([\\w.\\-]+)/i);
-  if (!nm) continue;
-  var opts = sels[k].match(/<option[\\s\\S]*?<\\/option>/gi) || [];
-  var vals = [];
-  for (var o = 0; o < opts.length; o++) {
-    var vm = opts[o].match(/\\bvalue\\s*=\\s*["']?([^"'\\s>]+)/i);
-    var v = vm ? vm[1] : '';
-    if (v && /^\\d{1,2}$/.test(v) && Number(v) >= 1 && Number(v) <= 40) vals.push(v);
-  }
-  if (vals.length > best) { best = vals.length; param = nm[1]; values = vals; }
+for (var k = 0; k < spans.length; k++) {
+  var seg = page.slice(spans[k][0], spans[k][1]);
+  if (!/星期/.test(seg)) continue;
+  if (!/<table/i.test(seg.slice(seg.indexOf('>') + 1))) return seg;
 }
-if (best < 2) { param = ''; values = []; }
-
-return JSON.stringify({ url: hitUrl, html: __kbTable(page), param: param, values: values });
+return '';
 `
 
-/** 逐周抓经典课表页：返回那一周的表 HTML（拿不到返回空串） */
-export function qzWeekJs(url: string, param: string, value: string): string {
-  const u = `${url}${url.includes('?') ? '&' : '?'}${param}=${encodeURIComponent(value)}`
-  return `
-try {
-  var res = await fetch(${JSON.stringify(u)}, { credentials: 'include' });
-  if (!res.ok) return '';
-  var t = await res.text();
-  if (t.length < 400 || !/星期/.test(t)) return '';
-  var re = /<table\\b[^>]*>|<\\/table\\s*>/gi, m, stack = [], spans = [];
-  while ((m = re.exec(t))) {
-    if (m[0].charAt(1) === '/') { var s = stack.pop(); if (s !== undefined) spans.push([s, re.lastIndex]); }
-    else stack.push(m.index);
-  }
-  for (var i = 0; i < spans.length; i++) {
-    var seg = t.slice(spans[i][0], spans[i][1]);
-    if (!/星期/.test(seg)) continue;
-    if (!/<table/i.test(seg.slice(seg.indexOf('>') + 1))) return seg;
-  }
-  return '';
-} catch (e) { return ''; }
-`
-}
-
-/** 诊断：把当前页面记录到的 fetch/XHR 与经典课表页探测结果一并带回 */
+/** 诊断：经典课表页探测摘要（HTTP 状态 / 长度 / 是否含表头 / 是否被弹回登录页） */
 export const CLASSIC_PROBE_JS = `
 var out = '';
 try {

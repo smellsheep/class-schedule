@@ -110,6 +110,8 @@ export function extractTable(html: string, tableIndex = 0): string[][] {
 /** 格内文本：一行一段，空行丢掉；只有连续两个以上 <br> 才留一个空行，作为格内多门课的分隔 */
 function cellText(inner: string): string {
   return inner
+    // 块级元素结束也当换行：不少教务系统把每个字段（课程/周次/教师/教室）放在各自的 <div> 里
+    .replace(/<\/(?:div|p|li|tr|td|section)\s*>/gi, '<br>')
     .replace(/(?:<br\s*\/?\s*>\s*){2,}/gi, '\n\x00\n')
     .replace(/<br\s*\/?\s*>/gi, '\n')
     .replace(/<[^>]+>/g, '')
@@ -232,9 +234,14 @@ function parseGridMode(grid: string[][], opts: HtmlGridOptions): RuleOutput {
       for (const block of raw.split(/\n{2,}/)) {
         const lines = block.split('\n').map((l) => l.trim().replace(LABEL_RE, '').trim()).filter(Boolean)
         if (lines.length === 0) continue
-        const name = lines[0]
+        // 周次常写在课程名后面：「大学英语(1-16周)」「高等数学1-16周」
+        const nameRaw = lines[0]
+        const nameWm = nameRaw.match(weeksRe)
+        const name = nameWm
+          ? nameRaw.replace(nameWm[0], '').replace(/[（(]\s*[)）]/g, '').trim() || nameRaw
+          : nameRaw
         const rest = lines.slice(1).join(' ')
-        const wm = rest.match(weeksRe) ?? block.match(weeksRe)
+        const wm = nameWm ?? rest.match(weeksRe) ?? block.match(weeksRe)
         if (!wm) {
           diags.push({ level: 'warn', code: 'NO_WEEKS', message: `「${name}」没有识别出周次，按整学期处理`, at: { snippet: block } })
         }
