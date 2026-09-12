@@ -59,6 +59,9 @@
 		<key>NSAllowsArbitraryLoadsInWebContent</key>
 		<true/>
 	</dict>
+	<!-- 拍板书/课程照片需要相机权限：WKWebView 里 getUserMedia 必须声明，否则 iOS 静默拒绝，且 App 不会出现在 设置→隐私→相机 -->
+	<key>NSCameraUsageDescription</key>
+	<string>大魔王课程表需要访问相机，用来拍摄板书、课堂照片并识别其中的文字</string>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
