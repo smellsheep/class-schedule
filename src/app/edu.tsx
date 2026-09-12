@@ -470,19 +470,25 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
   }
 
   /**
-   * 导入：课表页本身就把整学期的课都列出来了，每门课自带周次
-   * （如「大学英语 / 1-16周 / 张三 / 一教101」），所以只做「读一次 → 解析出全部课程」，
-   * **不逐周抓取**。
-   * 强智再多读一处经典课表页（/jsxsd/xskb/xskb_list.do），两份结果取更完整的那份。
+   * 导入：目标是拿到**整学期、每周各自的课**。
+   * 强智「教学时间表」默认只渲染当前选中的那一周，所以：
+   * 1) 先按原样读一次（不改动页面）；
+   * 2) 把页面上的「周次」下拉切到「全部」再读一次（页面一次列出整学期的课）；
+   * 3) 强智经典课表页 /jsxsd/xskb/xskb_list.do 再读一次；
+   * 三份里取最完整的一份（课程条数优先，其次周次覆盖面）。
    */
   const importGeneric = async () => {
     setBusy(true)
     try {
-      const [curHtml, classicHtml] = await Promise.all([
-        edu.pageHtml().catch(() => ''),
-        sys === 'qiangzhi' ? edu.classicKb().catch(() => '') : Promise.resolve(''),
-      ])
+      const curHtml = await edu.pageHtml().catch(() => '')
+      let allHtml = ''
+      let classicHtml = ''
+      if (sys === 'qiangzhi') {
+        allHtml = await edu.qzAllWeeks().catch(() => '')
+        classicHtml = await edu.classicKb().catch(() => '')
+      }
       const out = pickBetter(
+        allHtml ? parseHtml(allHtml, { mode: 'grid' }) : null,
         curHtml ? parseHtml(curHtml, { mode: 'grid' }) : null,
         classicHtml ? parseHtml(classicHtml, { mode: 'grid' }) : null,
       )

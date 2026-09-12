@@ -157,6 +157,68 @@ return out;
 `
 
 /**
+ * 强智「教学时间表」默认只渲染**当前选中的那一周**（下拉里有「全部 / 第一周 … 第 N 周」）。
+ * 这里把下拉切到「全部」（并顺带勾上「显示非本周课程」），让页面一次列出整学期的课，
+ * 等 AJAX 重画完再把课表那张表回传。
+ *
+ * 只认真正的 <select> 与 checkbox —— 不做「点任意文字是全部的元素」这种危险操作；
+ * 页面里没有这类控件就返回空串，调用方按原样处理（不改动用户页面）。
+ */
+export const QZ_ALL_WEEKS_JS = `
+${FRAME_FIND}
+var win = __findWin(window, 0) || window;
+var doc = win.document;
+var touched = false;
+
+try {
+  var sels = doc.getElementsByTagName('select');
+  for (var i = 0; i < sels.length; i++) {
+    var opts = sels[i].options || [];
+    for (var j = 0; j < opts.length; j++) {
+      var t = String(opts[j].text || '').replace(/\\s/g, '');
+      if (t === '全部' || t === '全部周次') {
+        if (String(sels[i].value) !== String(opts[j].value)) {
+          sels[i].value = opts[j].value;
+          sels[i].dispatchEvent(new Event('change', { bubbles: true }));
+          touched = true;
+        }
+        break;
+      }
+    }
+  }
+} catch (e) {}
+
+try {
+  var ins = doc.getElementsByTagName('input');
+  for (var k = 0; k < ins.length; k++) {
+    if (String(ins[k].type).toLowerCase() !== 'checkbox') continue;
+    var host = ins[k].parentNode;
+    var lab = host ? String(host.innerText || host.textContent || '') : '';
+    if (/显示非本周课程/.test(lab) && !ins[k].checked) { ins[k].click(); touched = true; }
+  }
+} catch (e) {}
+
+if (!touched) return '';
+
+/* 等 AJAX 把课表重画完 */
+for (var s = 0; s < 10; s++) { await new Promise(function (r) { setTimeout(r, 250); }); }
+
+var w2 = __findWin(window, 0) || window;
+var html = w2.document.documentElement.outerHTML;
+var re = /<table\\b[^>]*>|<\\/table\\s*>/gi, m, stack = [], spans = [];
+while ((m = re.exec(html))) {
+  if (m[0].charAt(1) === '/') { var st = stack.pop(); if (st !== undefined) spans.push([st, re.lastIndex]); }
+  else stack.push(m.index);
+}
+for (var q = 0; q < spans.length; q++) {
+  var seg = html.slice(spans[q][0], spans[q][1]);
+  if (!/星期/.test(seg)) continue;
+  if (!/<table/i.test(seg.slice(seg.indexOf('>') + 1))) return seg;
+}
+return '';
+`
+
+/**
  * 把函数体包成一次性调用：结果经 TtBridge.post 回传 { id, ok, r | e }。
  * 同步异常和 Promise 拒绝都收进 e。
  */
