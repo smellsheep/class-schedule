@@ -132,6 +132,8 @@ export interface Prefs {
   /** 头像、背景文件路径（同作业照片）；空则用内置图 */
   avatar: string
   wall: string
+  /** 每日课程提醒的时刻（当天分钟数）；0 = 关闭 */
+  dailyDigest: Minutes
 }
 
 /** 课前提醒可选的提前量 */
@@ -142,6 +144,8 @@ export const EARLY_LEADS: Minutes[] = [0, 30, 45, 60]
 export const TASK_LEADS: Minutes[] = [3 * 24 * 60, 24 * 60, 8 * 60, 2 * 60, 60, 15]
 /** 考试提醒可选的提前天数 */
 export const EXAM_DAYS: number[] = [7, 3, 1, 0]
+/** 每日课程提醒可选的时刻（0 = 关闭） */
+export const DIGEST_TIMES: Minutes[] = [0, 7 * 60, 7 * 60 + 30, 12 * 60, 20 * 60]
 
 export function defaultPrefs(): Prefs {
   return {
@@ -153,6 +157,7 @@ export function defaultPrefs(): Prefs {
     name: '',
     avatar: '',
     wall: '',
+    dailyDigest: 0,
   }
 }
 

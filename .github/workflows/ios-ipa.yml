@@ -50,7 +50,7 @@ jobs:
           python3 - <<'PY'
           import json, sys, pathlib
 
-          NEEDED = ['TtEdu', 'TtOcr']
+          NEEDED = ['TtEdu', 'TtOcr', 'TtNotify']
           cfg = pathlib.Path('ios/App/App/capacitor.config.json')
           data = json.loads(cfg.read_text(encoding='utf-8'))
           lst = data.get('packageClassList', [])

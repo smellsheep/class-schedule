@@ -14,6 +14,8 @@ import { AI_IMPORT_PROMPT } from '../domain/ai-prompt'
 import { uid, type SemesterArchive, type Store, type State } from '../domain/store'
 import { store, useStore } from './store'
 import { defaultSemester, extendGrid, guessSemesterName, isDefaultGrid, mondayOf, nowMinutes, semesterEnded, termEnd, todayStr } from './semester'
+import { planDigest } from '../domain/digest'
+import { cancelDigest, notifyAvailable, requestNotify, scheduleDigest } from './notify'
 import Onboarding, { currentWeek } from './Onboarding'
 import {
   ChangePage, ConflictPage, CourseDetailPage, CourseEditPage, EditSessionPage,
@@ -2442,6 +2444,34 @@ function occurrenceOfRule(snap: Snapshot, ruleId: string): Occurrence | null {
   return null
 }
 
+/**
+ * 每日课程提醒：用本地通知排未来 7 天，每天一条「今天上什么课」。
+ * 数据或设置一变就重排，所以每次打开 App 都会把后面几天覆盖到。
+ * （iOS 桌面小组件在免费 Apple ID 自签下拿不到 App 数据 —— 需要 App Group，
+ *   属付费账号能力 —— 所以用本地通知做等效能力。）
+ */
+function DailyDigestSync({ snap }: { snap: Snapshot }) {
+  const state = useStore()
+  const at = state.prefs.dailyDigest ?? 0
+  useEffect(() => {
+    if (!notifyAvailable()) return
+    if (!at) {
+      void cancelDigest()
+      return
+    }
+    let alive = true
+    void (async () => {
+      if (!(await requestNotify())) return
+      if (!alive) return
+      await scheduleDigest(planDigest(snap, todayStr(), at, Date.now(), 7))
+    })()
+    return () => {
+      alive = false
+    }
+  }, [snap, at])
+  return null
+}
+
 export default function RealApp() {
   const state = useStore()
   const [onboarded, setOnboarded] = useState(() => {
@@ -2853,6 +2883,7 @@ export default function RealApp() {
 
   return (
     <Shell tab={tab} onTab={(i) => { setStack([]); setTab(i) }}>
+      {snap && <DailyDigestSync snap={snap} />}
       <AnimatePresence mode="popLayout" initial={false}>
         <motion.div
           key={tab}

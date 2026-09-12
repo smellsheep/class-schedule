@@ -57,6 +57,7 @@ function hydratePrefs(raw: unknown): Prefs {
     name: typeof p.name === 'string' ? p.name : d.name,
     avatar: typeof p.avatar === 'string' ? p.avatar : d.avatar,
     wall: typeof p.wall === 'string' ? p.wall : d.wall,
+    dailyDigest: typeof p.dailyDigest === 'number' && p.dailyDigest > 0 ? p.dailyDigest : 0,
   }
 }
 

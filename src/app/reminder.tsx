@@ -4,7 +4,7 @@ import { store, useStore } from './store'
 import { addDays, fmtMinutes, weekOf, dateOf } from '../domain/dates'
 import { todayStr } from './semester'
 import { occurrencesOn, type Snapshot } from '../domain/engine'
-import { CLASS_LEADS, EARLY_LEADS, TASK_LEADS, type Minutes, type Prefs, type WidgetStyle } from '../domain/types'
+import { CLASS_LEADS, DIGEST_TIMES, EARLY_LEADS, TASK_LEADS, type Minutes, type Prefs, type WidgetStyle } from '../domain/types'
 import {
   calendarSupported, openCalendarSettings, openSystemCalendar,
   requestCalendarPermission, scheduleCalendarSync, useCalendarStatus,
@@ -13,7 +13,7 @@ import { addWidgetToHome, nativeToast, syncWidgets, widgetPinSupported } from '.
 
 /* ---------------- 提醒（全部由手机日历发出） ---------------- */
 
-type PrefKey = 'classLead' | 'earlyLead' | 'taskLeads' | 'examDays'
+type PrefKey = 'classLead' | 'earlyLead' | 'taskLeads' | 'examDays' | 'dailyDigest'
 
 interface Option {
   label: string
@@ -38,6 +38,15 @@ const examDaysLabel = (days: number[]) => {
 }
 
 const OPTIONS: Record<PrefKey, { title: string; sub?: string; multi?: boolean; options: Option[] }> = {
+  dailyDigest: {
+    title: '每日课程提醒',
+    sub: '每天在这个时间推一条「今天上什么课」',
+    options: DIGEST_TIMES.map((m) => ({
+      label: m === 0 ? '不提醒' : fmtMinutes(m),
+      patch: { dailyDigest: m },
+      match: (p) => (p.dailyDigest ?? 0) === m,
+    })),
+  },
   classLead: {
     title: '上课前提醒',
     options: CLASS_LEADS.map((n) => ({
@@ -83,7 +92,7 @@ function valueOf(key: PrefKey, p: Prefs): string {
 }
 
 const GROUPS: [string, PrefKey[]][] = [
-  ['上课', ['classLead', 'earlyLead']],
+  ['上课', ['dailyDigest', 'classLead', 'earlyLead']],
   ['作业与考试', ['taskLeads', 'examDays']],
 ]
 
