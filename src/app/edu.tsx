@@ -309,10 +309,15 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
     if (!h) return
     const a = h.getBoundingClientRect()
     const b = p?.getBoundingClientRect()
+    // 胶囊的豁免矩形向外扩 20pt 再交给原生（原生还会再扩 16pt）。
+    // 之前「点好几次才有反应」就是触摸偶尔落在矩形边缘、被转发给了学校页面。
+    const keep = b
+      ? [{ x: b.left - 20, y: b.top - 20, w: b.width + 40, h: b.height + 40 }]
+      : []
     void edu.frame({
       top: a.top,
       bottom: Math.max(0, window.innerHeight - a.bottom),
-      keep: b ? [{ x: b.left, y: b.top, w: b.width, h: b.height }] : [],
+      keep,
       interactive: opened && !sheet && active && !departed,
     })
   }, [opened, sheet, active, departed])
@@ -621,7 +626,7 @@ export function EduBrowserPage({ school, active, onBack, onImport, onFail }: {
             ref={pill}
             onClick={onImportTap}
             disabled={!can || busy}
-            className={`pointer-events-auto flex h-[36px] items-center gap-1.5 rounded-full px-4 text-[13px] font-bold transition-transform duration-150 active:scale-[.97] ${can ? 'text-(--c-accent)' : 'text-(--c-ink3)'}`}
+            className={`pointer-events-auto flex h-[44px] items-center gap-1.5 rounded-full px-5 text-[14px] font-bold transition-transform duration-150 active:scale-[.97] ${can ? 'text-(--c-accent)' : 'text-(--c-ink3)'}`}
             style={dockStyle}
           >
             {busy && <Loader size={13} />}

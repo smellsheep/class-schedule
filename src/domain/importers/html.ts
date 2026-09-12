@@ -237,6 +237,28 @@ function residualOf(line: string, weeksRe: RegExp): string {
     .trim()
 }
 
+/**
+ * 清掉教务系统塞在教室/教师后面的冗余标记：
+ * 「（全部）」「（单）」「（双）」是单双周标记，「星期四」是星期（网格里已经有了）。
+ * 另外「3#教学楼（南）-3#B102」这种只保留最后的房号 —— 卡片上房号更具体也放得下。
+ */
+function cleanField(raw: string): string {
+  const s = raw
+    .replace(/[（(]\s*(?:全部|全周|单周|双周|单|双)\s*[)）]/g, '')
+    .replace(/星期[一二三四五六日天]/g, '')
+    .replace(/周[一二三四五六日天]/g, '')
+    .replace(/[\s·,，;；]+$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+  const parts = s.split(/[-–—]/).map((x) => x.trim()).filter(Boolean)
+  if (parts.length >= 2) {
+    const head = parts.slice(0, -1).join('-')
+    const tail = parts[parts.length - 1]
+    if (tail.length <= 8 && /[0-9]/.test(tail) && /楼|馆|区|号|教|苑/.test(head)) return tail
+  }
+  return s
+}
+
 function parseGridMode(grid: string[][], opts: HtmlGridOptions): RuleOutput {
   const diags: Diagnostic[] = []
   const courses: RuleCourse[] = []
@@ -270,13 +292,15 @@ function parseGridMode(grid: string[][], opts: HtmlGridOptions): RuleOutput {
           diags.push({ level: 'warn', code: 'NO_WEEKS', message: `「${name}」没有识别出周次，按整学期处理`, at: { snippet: block } })
         }
         const weeks = wm ? wm[1].replace(/周/g, '').replace(/[（(]/g, '').replace(/[)）]/g, '').replace(/\s+/g, '').trim() : '1-52'
-        // 教师 / 教室从「残行」里挑：先把节次、周次、标签前缀都剥掉
+        // 教师 / 教室从「残行」里挑：先把节次、周次、标签前缀都剥掉，再清掉（全部）/星期四 这类冗余
         const residual = lines.map((l) => residualOf(l, weeksRe))
         const tail = residual.slice(1)
-        const location = tail.find((l) => l && LOCATION_RE.test(l))
+        const locationRaw = tail.find((l) => l && LOCATION_RE.test(l))
+        const location = cleanField(locationRaw ?? '') || undefined
         const cleanPhone = extractPhone(block)
         const phoneLine = cleanPhone ? tail.find((l) => l.replace(/[\s\-]/g, '').includes(cleanPhone)) : undefined
-        const teacher = tail.find((l) => l && l !== location && l !== phoneLine && !LOCATION_RE.test(l) && !/^\d+$/.test(l))
+        const teacherRaw = tail.find((l) => l && l !== locationRaw && l !== phoneLine && !LOCATION_RE.test(l) && !/^\d+$/.test(l))
+        const teacher = cleanField(teacherRaw ?? '') || undefined
         // rowspan 展开后同一门课出现在连续多行：合并为一个节次区间
         const key = `${name}|${wd}|${weeks}`
         const prev = seen.get(key)

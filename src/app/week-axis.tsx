@@ -10,6 +10,16 @@ function clampStyle(lines: number): React.CSSProperties | undefined {
 export type WeekCardStatus = 'normal' | 'moved' | 'cancelled' | 'leave' | 'done'
 
 /**
+ * 卡片第二行只显示「教师 · 教室」，别的都不显示。
+ * 教务系统塞在后面的「（全部）」「星期四」这类冗余已在导入解析时清掉；
+ * 两者都没有时返回 undefined，卡片就只留课名。
+ */
+export function cardMeta(o: { teacher?: string; location?: string }): string | undefined {
+  const parts = [o.teacher, o.location].filter((x): x is string => !!x && x.trim() !== '')
+  return parts.length > 0 ? parts.join(' · ') : undefined
+}
+
+/**
  * 周视图卡片：按自身高宽决定课名、地点各排几行。
  * 冲突时后一张卡叠在前一张下面右移 5px 露出一条边（原型做法）；textTop 是它被盖住的高度，文字从露出的部分开始排。
  * 状态只用底纹表达，不压文字：停课 = 空心虚线框 + 划掉；请假 = 斜纹底；调课 = 点阵底；静音 = 浅底 + 淡字。

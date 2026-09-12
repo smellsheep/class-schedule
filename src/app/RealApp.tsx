@@ -24,7 +24,7 @@ import { camera, loadPhotoSrc, nativeCamera, photoSrc, rememberPhoto, type Captu
 import { justEndedClass } from '../domain/next-class'
 import { stickerOfOcc } from '../domain/stickers'
 import { CARD_INSET, buildAxis, rowHeights } from '../domain/time-axis'
-import { WeekAxis, WeekCard, WeekLines } from './week-axis'
+import { WeekAxis, WeekCard, WeekLines, cardMeta } from './week-axis'
 import { SchedulePage } from './schedule'
 import { EDU_RULE, EduBrowserPage, EduFailPage, EduSchoolPage, PreviewGrid, eduBack, type EduFailInfo } from './edu'
 import { edu } from './edu-browser'
@@ -690,7 +690,7 @@ function WeekGrid({ snap, week, anchor, today, now, setAnchor, onPick, onMenu, l
   const axis = useMemo(() => {
     const all = [...byDay.values()].flat()
     const span = all.length > 0 ? { start: Math.min(...all.map((o) => o.start)), end: Math.max(...all.map((o) => o.end)) } : undefined
-    return buildAxis(sem.timeGrid, span, rowHeights(sem.timeGrid, all.map((o) => ({ start: o.start, end: o.end, name: o.name, loc: o.location })), colW))
+    return buildAxis(sem.timeGrid, span, rowHeights(sem.timeGrid, all.map((o) => ({ start: o.start, end: o.end, name: o.name, loc: cardMeta(o) })), colW))
   }, [sem.timeGrid, byDay, colW])
   const first = axis.segs[0]
   const last = axis.segs[axis.segs.length - 1]
@@ -784,7 +784,7 @@ function WeekGrid({ snap, week, anchor, today, now, setAnchor, onPick, onMenu, l
                       >
                         <WeekCard
                           name={o.name}
-                          loc={o.location}
+                          loc={cardMeta(o)}
                           color={o.color}
                           h={cellH}
                           w={colW}

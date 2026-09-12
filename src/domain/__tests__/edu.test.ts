@@ -227,6 +227,11 @@ describe('强智课表：逐周读页面，反推每门课的周次', () => {
     expect(out.courses[0]).toMatchObject({ startPeriod: 1, endPeriod: 1 })
   })
 
+  it('教室清掉「（全部）」「星期四」这类冗余，只留房号', () => {
+    const out = kb('<tr><td>第一节</td><td>专业教育<br>教师: 李玲<br>3#教学楼（南）-3#B102（全部）星期四<br>(01-02小节)第2-16周</td><td></td></tr>')
+    expect(out.courses[0]).toMatchObject({ name: '专业教育', teacher: '李玲', location: '3#B102', weeks: '2-16' })
+  })
+
   it('逐周结果合并：每门课的周次 = 它出现过的那几周', () => {
     // 注意：格子里故意不写周次，验证「靠出现周反推」也能算对
     const w1 = kb('<tr><td>01-02小节</td><td>高等数学<br>教师: 张三</td><td></td></tr>')
