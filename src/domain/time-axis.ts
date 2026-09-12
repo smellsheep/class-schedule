@@ -27,8 +27,8 @@ export interface TimeAxis {
 
 /** 行高上限：两行课名 + 两行地点 */
 export const AXIS_ROW = 60
-/** 行高下限：空行、连堂课的后半节；左侧序号 + 时刻刚好放下 */
-export const AXIS_ROW_MIN = 32
+/** 行高下限：空行、连堂课的后半节。提到 48 是为了让卡片整体更舒展（行高是内容驱动的，上限管不到） */
+export const AXIS_ROW_MIN = 48
 export const AXIS_GAP = 6
 export const AXIS_WIDE_GAP = 30
 /** 卡片相对节次边界的内缩：相邻两节连排时上下各留这么多 */

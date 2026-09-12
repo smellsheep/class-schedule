@@ -7,6 +7,8 @@ import {
   parseScheduleText, resetEnd, setCount, setDuration, setEnd, setStart, type ScheduleDraft,
 } from '../domain/schedule'
 import { store } from './store'
+import { camera } from './camera'
+import { ocrAvailable, ocrText } from './ocr'
 import { nativeToast } from './widgets'
 import { Page, PrimaryButton, Row, Sheet, SheetClose, SheetHead, Stepper, Switch, TimeWheels, TopBar } from './ui'
 
@@ -151,15 +153,38 @@ export function SchedulePage({ sem, onBack }: { sem: Semester; onBack: () => voi
 function ScheduleImportSheet({ onApply, onClose }: { onApply: (d: ScheduleDraft) => void; onClose: () => void }) {
   const dismiss = useRef<(() => void) | null>(null)
   const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
   const parsed = useMemo(() => parseScheduleText(text), [text])
   const draft = useMemo(() => (parsed.slots.length > 0 ? draftFromGrid(parsed.slots) : null), [parsed])
   const empty = text.trim() !== '' && parsed.slots.length === 0
+
+  /** 选一张时间表图片 → 原生识别 → 文字回填到下面的输入框（走同一套解析与预览） */
+  const pickImage = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const picked = await camera.pick()
+      const uri = picked[0]?.uri
+      if (!uri) return
+      const recognized = await ocrText(uri)
+      if (!recognized) {
+        nativeToast(ocrAvailable() ? '没识别出文字，换张更清晰的图试试' : '图片识别仅在 iOS 应用内可用')
+        return
+      }
+      setText((prev) => (prev.trim() ? `${prev.trim()}\n` : '') + recognized)
+    } catch {
+      nativeToast('识别失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <Sheet
       onClose={onClose}
       dismissRef={dismiss}
       className="px-5 pb-1"
-      header={<SheetHead title="导入上课时间" sub="粘贴学校「教学时间表」的文字" trail={<SheetClose onClick={() => dismiss.current?.()} />} />}
+      header={<SheetHead title="导入上课时间" sub="上传时间表图片自动识别，或直接粘贴文字" trail={<SheetClose onClick={() => dismiss.current?.()} />} />}
       footer={
         <div className="px-5 pt-2">
           <PrimaryButton
@@ -175,6 +200,14 @@ function ScheduleImportSheet({ onApply, onClose }: { onApply: (d: ScheduleDraft)
         </div>
       }
     >
+      <button
+        onClick={() => void pickImage()}
+        disabled={busy}
+        className={`flex w-full items-center justify-center rounded-[14px] py-3 text-[14px] font-bold transition-transform duration-150 active:scale-[.98] ${busy ? 'bg-(--c-row-muted) text-(--c-ink4)' : 'bg-(--c-accent-soft) text-(--c-accent)'}`}
+      >
+        {busy ? '识别中…' : '选择时间表图片识别'}
+      </button>
+      <div className="mt-3 mb-1.5 text-[12px] font-semibold text-(--c-ink4)">或粘贴文字</div>
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}

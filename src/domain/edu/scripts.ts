@@ -190,6 +190,17 @@ function __rowsOf(win) {
         var own = kids[c].getAttribute ? kids[c].getAttribute('title') : '';
         if (own && txt.indexOf(own) < 0) txt += '\\n' + own;
       } catch (e) {}
+      /* 隐藏元素（display:none / 未渲染）里的文字也收：有些版本把教室放在看不见的节点里 */
+      try {
+        var all = kids[c].getElementsByTagName('*');
+        for (var z = 0; z < all.length; z++) {
+          var el = all[z];
+          var vis = el.getClientRects ? el.getClientRects().length : 1;
+          if (vis > 0) continue;
+          var ht = String(el.textContent || '').replace(/\\s+/g, ' ').trim();
+          if (ht && ht.length <= 40 && txt.indexOf(ht) < 0) txt += '\\n' + ht;
+        }
+      } catch (e) {}
       cells.push(txt.split('\\n').map(function (x) { return x.trim(); }).filter(Boolean).join('\\n'));
     }
     out.push(cells);
